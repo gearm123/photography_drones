@@ -94,6 +94,21 @@ export function AdminPage() {
     }
   }, [])
 
+  const signedIn = leads !== null
+  useEffect(() => {
+    if (!signedIn) return
+    const script = document.createElement('script')
+    script.src = 'https://bot-system-n13c.onrender.com/admin-embed.js'
+    script.dataset.tokenUrl = '/api/admin/assistant-token'
+    script.async = true
+    document.body.append(script)
+    return () => {
+      script.remove()
+      document.querySelector('.bsx-btn')?.remove()
+      document.querySelector('.bsx-panel')?.remove()
+    }
+  }, [signedIn])
+
   async function onLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSubmitting(true)
