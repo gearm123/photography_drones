@@ -1,6 +1,6 @@
 import type { Config } from '@netlify/functions'
 import { mapPhotographer } from '../../src/lib/photographerRecord.ts'
-import { sessionIsValid } from './adminSession.ts'
+import { agentKeyIsValid, sessionIsValid } from './adminSession.ts'
 import { database, json, saveFailed } from './leadHttp.ts'
 
 type LeadRow = Record<string, unknown>
@@ -26,7 +26,7 @@ function mapTraveler(row: LeadRow) {
 
 export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'GET') return json(405, { error: 'Method not allowed.' })
-  if (!sessionIsValid(req)) return json(401, { error: 'Sign in required.' })
+  if (!(sessionIsValid(req) || agentKeyIsValid(req))) return json(401, { error: 'Sign in required.' })
 
   try {
     const db = database()

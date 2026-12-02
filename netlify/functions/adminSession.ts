@@ -21,6 +21,14 @@ export function passwordsMatch(input: string): boolean {
   return timingSafeEqual(digest(input), digest(adminPassword()))
 }
 
+export function agentKeyIsValid(req: Request): boolean {
+  const key = process.env.AGENT_API_KEY?.trim() ?? ''
+  if (key.length < 32) return false
+  const match = /^Bearer (.+)$/.exec(req.headers.get('authorization') ?? '')
+  if (!match) return false
+  return timingSafeEqual(digest(match[1]), digest(key))
+}
+
 function sign(payload: string): string {
   return createHmac('sha256', adminPassword()).update(payload).digest('base64url')
 }

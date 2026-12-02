@@ -4,7 +4,7 @@ import { submitPhotographerForm } from '../../src/lib/netlifyForm.ts'
 import { mapPhotographer } from '../../src/lib/photographerRecord.ts'
 import { statusAfter } from '../../src/lib/photographerStatus.ts'
 import { syncPublicProfile } from '../../src/lib/publicProfileSync.ts'
-import { sessionIsValid } from './adminSession.ts'
+import { agentKeyIsValid, sessionIsValid } from './adminSession.ts'
 import { database, errorText, json, readJson, saveFailed } from './leadHttp.ts'
 
 type LeadRow = Record<string, unknown>
@@ -45,7 +45,7 @@ function duplicateFields(rows: LeadRow[], email: string, phone: string) {
 }
 
 export default async function handler(req: Request): Promise<Response> {
-  if (!sessionIsValid(req)) return json(401, { error: 'Sign in required.' })
+  if (!(sessionIsValid(req) || agentKeyIsValid(req))) return json(401, { error: 'Sign in required.' })
 
   const id = photographerId(req)
   if (!id) return json(404, { error: 'Photographer not found.' })
