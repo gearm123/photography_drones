@@ -28,4 +28,10 @@ if (isAdmin) {
   )
   if (root.childElementCount > 0) hydrateRoot(root, app)
   else createRoot(root).render(app)
+
+  const widget = document.createElement('script')
+  widget.src = 'https://bot-system-n13c.onrender.com/widget.js'
+  widget.dataset.key = 'wk__v9n0Bx_RR4Spb1Vvfoq9qeW'
+  widget.async = true
+  document.body.append(widget)
 }
