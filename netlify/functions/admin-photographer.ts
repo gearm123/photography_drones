@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions'
 import { readPhotographerBody } from '../../src/lib/leadRules.ts'
 import { submitPhotographerForm } from '../../src/lib/netlifyForm.ts'
+import { mergePhotographerEdit } from '../../src/lib/photographerEdit.ts'
 import { mapPhotographer } from '../../src/lib/photographerRecord.ts'
 import { statusAfter } from '../../src/lib/photographerStatus.ts'
 import { syncPublicProfile } from '../../src/lib/publicProfileSync.ts'
@@ -22,6 +23,17 @@ function photographerId(req: Request): number | null {
 
 function firstRow(rows: LeadRow[] | LeadRow): LeadRow | undefined {
   return Array.isArray(rows) ? rows[0] : undefined
+}
+
+async function findPhotographer(db: ReturnType<typeof database>, id: number): Promise<LeadRow | undefined> {
+  const found = await db.sql<LeadRow>`
+    SELECT id, name, email, phone, location, equipment, experience, availability, working_areas,
+      hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at
+    FROM photographer_leads
+    WHERE id = ${id}
+    LIMIT 1
+  `
+  return firstRow(found)
 }
 
 async function finish(row: LeadRow) {
@@ -50,6 +62,16 @@ export default async function handler(req: Request): Promise<Response> {
   const id = photographerId(req)
   if (!id) return json(404, { error: 'Photographer not found.' })
 
+  if (req.method === 'GET') {
+    try {
+      const row = await findPhotographer(database(), id)
+      if (!row) return json(404, { error: 'Photographer not found.' })
+      return json(200, { photographer: mapPhotographer(row) })
+    } catch (error) {
+      return saveFailed('photographer lookup', error)
+    }
+  }
+
   const parsed = await readJson(req, 'PATCH')
   if (!parsed.ok) return parsed.response
 
@@ -57,14 +79,7 @@ export default async function handler(req: Request): Promise<Response> {
 
   try {
     const db = database()
-    const found = await db.sql<LeadRow>`
-      SELECT id, name, email, phone, location, equipment, experience, availability, working_areas,
-        hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at
-      FROM photographer_leads
-      WHERE id = ${id}
-      LIMIT 1
-    `
-    const current = firstRow(found)
+    const current = await findPhotographer(db, id)
     if (!current) return json(404, { error: 'Photographer not found.' })
     const currentStatus = typeof current.status === 'string' ? current.status : 'pending'
 
@@ -75,7 +90,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (action === 'edit') {
-      const lead = readPhotographerBody(parsed.body)
+      const lead = readPhotographerBody(mergePhotographerEdit(mapPhotographer(current), parsed.body))
       if (!lead.ok) return json(400, { error: 'Check the highlighted fields.', fields: lead.fields })
 
       const clashes = await db.sql<LeadRow>`
@@ -144,7 +159,7 @@ export default async function handler(req: Request): Promise<Response> {
 
 export const config: Config = {
   path: '/api/admin/photographers/:id',
-  method: 'PATCH',
+  method: ['GET', 'PATCH'],
   rateLimit: {
     windowLimit: 30,
     windowSize: 60,
