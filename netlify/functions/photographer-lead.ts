@@ -25,7 +25,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (spam.action === 'discard') return json(200, { ok: true })
   if (spam.action === 'reject') return spam.response
 
-  const lead = readPhotographerBody(parsed.body, { requireEquipment: true })
+  const lead = readPhotographerBody(parsed.body)
   if (!lead.ok) return json(400, { error: 'Check the highlighted fields.', fields: lead.fields })
 
   try {
@@ -63,14 +63,14 @@ export default async function handler(req: Request): Promise<Response> {
       VALUES (
         ${lead.value.name},
         ${lead.value.email || null},
-        ${lead.value.location},
+        ${lead.value.location || null},
         ${lead.value.specialization},
         ${lead.value.portfolioUrl},
         ${lead.value.phone},
         ${lead.value.equipment},
         ${lead.value.experience},
         ${lead.value.availability},
-        ${lead.value.workingAreas},
+        ${lead.value.workingAreas || null},
         ${lead.value.hourlyRateCents},
         ${lead.value.currency},
         ${lead.value.specialties.length > 0 ? lead.value.specialties : null},

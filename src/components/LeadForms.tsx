@@ -68,6 +68,57 @@ function readUtm() {
   return { utmSource: read('utm_source'), utmCampaign: read('utm_campaign') }
 }
 
+// Closed content stays in the form but is inert; a section holding an error is forced open.
+function Collapsible({
+  id,
+  title,
+  hint,
+  hasError,
+  children,
+}: {
+  id: string
+  title: string
+  hint: string
+  hasError: boolean
+  children: ReactNode
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const open = expanded || hasError
+
+  return (
+    <div>
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-4 py-4 text-start"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setExpanded(!open)}
+      >
+        <span>
+          <span className="block text-base font-medium">{title}</span>
+          <span className="mt-1 block text-sm text-foam/75">{hint}</span>
+        </span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          className={`size-5 shrink-0 transition-transform duration-300 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+        >
+          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <div
+        id={id}
+        inert={!open}
+        className={`grid transition-[grid-template-rows,opacity] duration-300 motion-reduce:transition-none ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+      >
+        <div className="-mx-1 min-h-0 overflow-hidden px-1">
+          <div className="space-y-5 pt-1 pb-5">{children}</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function useLeadSubmit(endpoint: string) {
   const [status, setStatus] = useState<Status>('idle')
   const [formError, setFormError] = useState('')
@@ -191,7 +242,7 @@ function PhotographerForm() {
       portfolios: [portfolio],
       lineId,
       ...readUtm(),
-    }, {}, { requireEquipment: true })
+    })
     if (!result.ok) {
       lead.setFieldErrors(result.fields)
       lead.setFormError('Check the highlighted fields.')
@@ -258,6 +309,7 @@ function PhotographerForm() {
   const problems = Object.entries(lead.fieldErrors).flatMap(([key, message]) =>
     message ? [{ key, label: fieldLabel(key), message: show(message) ?? message }] : [],
   )
+  const hasError = (...keys: string[]) => keys.some((key) => Boolean(lead.fieldErrors[key]))
   const cityName = (value: string) => (value in t.leads.cityNames ? t.leads.cityNames[value as keyof typeof t.leads.cityNames] : value)
 
   return (
@@ -304,20 +356,6 @@ function PhotographerForm() {
               required
             />
           </Field>
-          <Field id={`${formId}-email`} label={t.leads.email} error={show(lead.fieldErrors.email)} errorClassName={errorTone}>
-            <input
-              id={`${formId}-email`}
-              name="email"
-              type="email"
-              autoComplete="email"
-              inputMode="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className={controlClass(Boolean(lead.fieldErrors.email))}
-              aria-invalid={Boolean(lead.fieldErrors.email)}
-              aria-describedby={lead.fieldErrors.email ? `${formId}-email-error` : undefined}
-            />
-          </Field>
           <Field
             id={`${formId}-phone`}
             label={`${t.leads.phone} *`}
@@ -339,149 +377,6 @@ function PhotographerForm() {
               required
             />
           </Field>
-          <Field id={`${formId}-line`} label={t.leads.lineId}>
-            <input
-              id={`${formId}-line`}
-              name="lineId"
-              autoComplete="off"
-              maxLength={50}
-              value={lineId}
-              onChange={(event) => setLineId(event.target.value)}
-              className={fieldClass}
-            />
-          </Field>
-          <Field id={`${formId}-location`} label={`${t.leads.location} *`} error={show(lead.fieldErrors.location)} errorClassName={errorTone}>
-            <select
-              id={`${formId}-location`}
-              name="location"
-              value={location}
-              onChange={(event) => setLocation(event.target.value)}
-              className={controlClass(Boolean(lead.fieldErrors.location))}
-              aria-invalid={Boolean(lead.fieldErrors.location)}
-              aria-describedby={lead.fieldErrors.location ? `${formId}-location-error` : undefined}
-              required
-            >
-              <option value="">{t.leads.chooseCity}</option>
-              {placeGroups.map((group) => (
-                <optgroup key={group.country} label={t.leads.countries[group.country]}>
-                  {group.places.map((place) => (
-                    <option key={place} value={place}>
-                      {cityName(place)}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </Field>
-          <Field id={`${formId}-equipment`} label={`${t.leads.equipment} *`} error={show(lead.fieldErrors.equipment)} errorClassName={errorTone}>
-            <select id={`${formId}-equipment`} name="equipment" value={equipment} onChange={(event) => setEquipment(event.target.value)} className={controlClass(Boolean(lead.fieldErrors.equipment))} aria-invalid={Boolean(lead.fieldErrors.equipment)} aria-describedby={lead.fieldErrors.equipment ? `${formId}-equipment-error` : undefined} required>
-              <option value="">{t.leads.chooseEquipment}</option>
-              {equipmentOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t.leads.equipmentOptions[option.value]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <fieldset
-            aria-invalid={Boolean(lead.fieldErrors.specialties)}
-            aria-describedby={lead.fieldErrors.specialties ? `${formId}-specialties-error` : undefined}
-            className={lead.fieldErrors.specialties ? 'rounded-2xl border-2 border-[#ff8f73] p-3' : undefined}
-          >
-            <legend className="text-sm font-medium">{t.leads.specialties}</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {serviceOptions.map((option) => (
-                <label
-                  key={option.value}
-                  className="flex min-h-12 items-center gap-3 rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    name="specialties"
-                    value={option.value}
-                    checked={specialties.includes(option.value)}
-                    onChange={() => toggleSpecialty(option.value)}
-                    className="size-4 accent-sea"
-                  />
-                  {t.services.items[option.value].title}
-                </label>
-              ))}
-            </div>
-            {lead.fieldErrors.specialties ? (
-              <p id={`${formId}-specialties-error`} className={`mt-2 text-sm ${errorTone}`}>
-                {show(lead.fieldErrors.specialties)}
-              </p>
-            ) : null}
-          </fieldset>
-          <div className="border-t border-white/10 pt-5">
-            <p className={`text-sm ${quiet}`}>{t.leads.optionalIntro}</p>
-          </div>
-          <fieldset aria-describedby={lead.fieldErrors.workingAreas ? `${formId}-areas-error` : undefined}>
-            <legend className="text-sm font-medium">{t.leads.areas}</legend>
-            <p className={`mt-1 text-sm ${quiet}`}>{t.leads.areasHint}</p>
-            <div className="mt-2 max-h-64 space-y-4 overflow-y-auto">
-              {placeGroups.map((group) => (
-                <div key={group.country}>
-                  <p className="text-sm font-medium">{t.leads.countries[group.country]}</p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {group.places.map((place) => (
-                      <label key={place} className="flex min-h-11 items-center gap-3 rounded-2xl border border-white/15 bg-white/5 px-4 py-2 text-sm">
-                        <input
-                          type="checkbox"
-                          name="workingAreas"
-                          value={place}
-                          checked={workingAreas.includes(place)}
-                          onChange={() => toggleArea(place)}
-                          className="size-4 accent-sea"
-                        />
-                        {cityName(place)}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            {lead.fieldErrors.workingAreas ? (
-              <p id={`${formId}-areas-error`} className={`mt-2 text-sm ${errorTone}`}>
-                {show(lead.fieldErrors.workingAreas)}
-              </p>
-            ) : null}
-          </fieldset>
-          <Field id={`${formId}-experience`} label={t.leads.experience} error={show(lead.fieldErrors.experience)} errorClassName={errorTone}>
-            <select id={`${formId}-experience`} name="experience" value={experience} onChange={(event) => setExperience(event.target.value)} className={fieldClass}>
-              <option value="">{t.leads.skip}</option>
-              {experienceOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t.leads.experienceOptions[option.value]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id={`${formId}-availability`} label={t.leads.availability} error={show(lead.fieldErrors.availability)} errorClassName={errorTone}>
-            <select id={`${formId}-availability`} name="availability" value={availability} onChange={(event) => setAvailability(event.target.value)} className={fieldClass}>
-              <option value="">{t.leads.skip}</option>
-              {availabilityOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t.leads.availabilityOptions[option.value]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id={`${formId}-portfolio`} label={t.leads.portfolio} error={show(lead.fieldErrors.portfolio)} errorClassName={errorTone}>
-            <input
-              id={`${formId}-portfolio`}
-              name="portfolio"
-              type="text"
-              inputMode="url"
-              autoComplete="url"
-              placeholder={t.leads.portfolioPlaceholder}
-              value={portfolio}
-              onChange={(event) => setPortfolio(event.target.value)}
-              className={fieldClass}
-              aria-invalid={Boolean(lead.fieldErrors.portfolio)}
-              aria-describedby={lead.fieldErrors.portfolio ? `${formId}-portfolio-error` : undefined}
-            />
-          </Field>
           <button
             type="submit"
             className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-foam px-6 text-base font-medium text-ink hover:bg-sand disabled:opacity-60 sm:w-auto"
@@ -494,6 +389,175 @@ function PhotographerForm() {
               {t.leads.noscript}
             </p>
           </noscript>
+          <div className="divide-y divide-white/10 border-y border-white/10">
+            <Collapsible
+              id={`${formId}-work`}
+              title={t.leads.workTitle}
+              hint={t.leads.workHint}
+              hasError={hasError('location', 'equipment', 'specialties', 'experience')}
+            >
+              <Field id={`${formId}-location`} label={t.leads.location} error={show(lead.fieldErrors.location)} errorClassName={errorTone}>
+                <select
+                  id={`${formId}-location`}
+                  name="location"
+                  value={location}
+                  onChange={(event) => setLocation(event.target.value)}
+                  className={controlClass(Boolean(lead.fieldErrors.location))}
+                  aria-invalid={Boolean(lead.fieldErrors.location)}
+                  aria-describedby={lead.fieldErrors.location ? `${formId}-location-error` : undefined}
+                >
+                  <option value="">{t.leads.chooseCity}</option>
+                  {placeGroups.map((group) => (
+                    <optgroup key={group.country} label={t.leads.countries[group.country]}>
+                      {group.places.map((place) => (
+                        <option key={place} value={place}>
+                          {cityName(place)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </Field>
+              <Field id={`${formId}-equipment`} label={t.leads.equipment} error={show(lead.fieldErrors.equipment)} errorClassName={errorTone}>
+                <select id={`${formId}-equipment`} name="equipment" value={equipment} onChange={(event) => setEquipment(event.target.value)} className={controlClass(Boolean(lead.fieldErrors.equipment))} aria-invalid={Boolean(lead.fieldErrors.equipment)} aria-describedby={lead.fieldErrors.equipment ? `${formId}-equipment-error` : undefined}>
+                  <option value="">{t.leads.skip}</option>
+                  {equipmentOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {t.leads.equipmentOptions[option.value]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <fieldset
+                aria-invalid={Boolean(lead.fieldErrors.specialties)}
+                aria-describedby={lead.fieldErrors.specialties ? `${formId}-specialties-error` : undefined}
+                className={lead.fieldErrors.specialties ? 'rounded-2xl border-2 border-[#ff8f73] p-3' : undefined}
+              >
+                <legend className="text-sm font-medium">{t.leads.specialties}</legend>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {serviceOptions.map((option) => (
+                    <label
+                      key={option.value}
+                      className="flex min-h-12 items-center gap-3 rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        name="specialties"
+                        value={option.value}
+                        checked={specialties.includes(option.value)}
+                        onChange={() => toggleSpecialty(option.value)}
+                        className="size-4 accent-sea"
+                      />
+                      {t.services.items[option.value].title}
+                    </label>
+                  ))}
+                </div>
+                {lead.fieldErrors.specialties ? (
+                  <p id={`${formId}-specialties-error`} className={`mt-2 text-sm ${errorTone}`}>
+                    {show(lead.fieldErrors.specialties)}
+                  </p>
+                ) : null}
+              </fieldset>
+              <Field id={`${formId}-experience`} label={t.leads.experience} error={show(lead.fieldErrors.experience)} errorClassName={errorTone}>
+                <select id={`${formId}-experience`} name="experience" value={experience} onChange={(event) => setExperience(event.target.value)} className={fieldClass}>
+                  <option value="">{t.leads.skip}</option>
+                  {experienceOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {t.leads.experienceOptions[option.value]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </Collapsible>
+            <Collapsible
+              id={`${formId}-more`}
+              title={t.leads.moreTitle}
+              hint={t.leads.moreHint}
+              hasError={hasError('email', 'workingAreas', 'availability', 'portfolio')}
+            >
+              <Field id={`${formId}-email`} label={t.leads.email} error={show(lead.fieldErrors.email)} errorClassName={errorTone}>
+                <input
+                  id={`${formId}-email`}
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  className={controlClass(Boolean(lead.fieldErrors.email))}
+                  aria-invalid={Boolean(lead.fieldErrors.email)}
+                  aria-describedby={lead.fieldErrors.email ? `${formId}-email-error` : undefined}
+                />
+              </Field>
+              <Field id={`${formId}-line`} label={t.leads.lineId}>
+                <input
+                  id={`${formId}-line`}
+                  name="lineId"
+                  autoComplete="off"
+                  maxLength={50}
+                  value={lineId}
+                  onChange={(event) => setLineId(event.target.value)}
+                  className={fieldClass}
+                />
+              </Field>
+              <fieldset aria-describedby={lead.fieldErrors.workingAreas ? `${formId}-areas-error` : undefined}>
+                <legend className="text-sm font-medium">{t.leads.areas}</legend>
+                <p className={`mt-1 text-sm ${quiet}`}>{t.leads.areasHint}</p>
+                <div className="mt-2 max-h-64 space-y-4 overflow-y-auto">
+                  {placeGroups.map((group) => (
+                    <div key={group.country}>
+                      <p className="text-sm font-medium">{t.leads.countries[group.country]}</p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {group.places.map((place) => (
+                          <label key={place} className="flex min-h-11 items-center gap-3 rounded-2xl border border-white/15 bg-white/5 px-4 py-2 text-sm">
+                            <input
+                              type="checkbox"
+                              name="workingAreas"
+                              value={place}
+                              checked={workingAreas.includes(place)}
+                              onChange={() => toggleArea(place)}
+                              className="size-4 accent-sea"
+                            />
+                            {cityName(place)}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {lead.fieldErrors.workingAreas ? (
+                  <p id={`${formId}-areas-error`} className={`mt-2 text-sm ${errorTone}`}>
+                    {show(lead.fieldErrors.workingAreas)}
+                  </p>
+                ) : null}
+              </fieldset>
+              <Field id={`${formId}-availability`} label={t.leads.availability} error={show(lead.fieldErrors.availability)} errorClassName={errorTone}>
+                <select id={`${formId}-availability`} name="availability" value={availability} onChange={(event) => setAvailability(event.target.value)} className={fieldClass}>
+                  <option value="">{t.leads.skip}</option>
+                  {availabilityOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {t.leads.availabilityOptions[option.value]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id={`${formId}-portfolio`} label={t.leads.portfolio} error={show(lead.fieldErrors.portfolio)} errorClassName={errorTone}>
+                <input
+                  id={`${formId}-portfolio`}
+                  name="portfolio"
+                  type="text"
+                  inputMode="url"
+                  autoComplete="url"
+                  placeholder={t.leads.portfolioPlaceholder}
+                  value={portfolio}
+                  onChange={(event) => setPortfolio(event.target.value)}
+                  className={fieldClass}
+                  aria-invalid={Boolean(lead.fieldErrors.portfolio)}
+                  aria-describedby={lead.fieldErrors.portfolio ? `${formId}-portfolio-error` : undefined}
+                />
+              </Field>
+            </Collapsible>
+          </div>
         </form>
       )}
     </article>

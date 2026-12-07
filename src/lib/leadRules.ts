@@ -214,11 +214,6 @@ function keepText(value: string, max: number): string | null {
   return clipText(value, max) || null
 }
 
-function checkCity(value: string): { error?: string; value: string } {
-  const city = clipText(value, 120)
-  if (city.length >= 2) return { value: city }
-  return { error: 'Choose a place in Thailand or Israel.', value: '' }
-}
 
 function checkWorkingAreas(value: string, location: string): { value: string } {
   return { value: keepOptional(value, 800) ?? location }
@@ -243,14 +238,12 @@ export function validatePhotographer(
     utmCampaign?: string
   },
   legacy: PhotographerLegacy = {},
-  // Only the public sign-up requires equipment; admin edits of older records do not.
-  { requireEquipment = false }: { requireEquipment?: boolean } = {},
 ): { ok: true; value: PhotographerLead } | { ok: false; fields: FieldErrors } {
   const fields: FieldErrors = {}
   const name = checkName(input.name)
   const email = input.email.trim() ? checkEmail(input.email) : { value: '' }
   const phone = normalizePhone(input.phone)
-  const location = checkCity(input.location || legacy.location || '')
+  const location = { value: keepOptional(input.location || legacy.location || '', 120) ?? '' }
   const equipment = { value: keepOptional(input.equipment || legacy.equipment || '', 400) }
   const experience = { value: keepOptional(input.experience || legacy.experience || '', 300) }
   const availability = { value: keepOptional(input.availability || legacy.availability || '', 300) }
@@ -263,8 +256,6 @@ export function validatePhotographer(
   if (name.error) fields.name = name.error
   if (email.error) fields.email = email.error
   if (phone.error) fields.phone = phone.error
-  if (location.error) fields.location = location.error
-  if (requireEquipment && !equipment.value) fields.equipment = 'Choose your equipment.'
   if (specialties.error) fields.specialties = specialties.error
 
   if (Object.keys(fields).length > 0) {
@@ -317,7 +308,7 @@ function asStringList(value: unknown): string[] {
   return []
 }
 
-export function readPhotographerBody(body: unknown, options?: { requireEquipment?: boolean }) {
+export function readPhotographerBody(body: unknown) {
   const record = isRecord(body) ? body : {}
   const portfolios = Array.isArray(record.portfolios)
     ? asStringList(record.portfolios)
@@ -342,5 +333,5 @@ export function readPhotographerBody(body: unknown, options?: { requireEquipment
     lineId: asString(record.lineId),
     utmSource: asString(record.utmSource),
     utmCampaign: asString(record.utmCampaign),
-  }, {}, options)
+  })
 }

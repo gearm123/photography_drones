@@ -476,8 +476,8 @@ function EditForm({
         <EditorField label="WhatsApp" error={fields.phone || serverFields.phone}>
           <input className={fieldClass} value={phone} onChange={(event) => setPhone(event.target.value)} required />
         </EditorField>
-        <EditorField label="Where you work" error={fields.location}>
-          <select className={fieldClass} value={location} onChange={(event) => setLocation(event.target.value)} required>
+        <EditorField label="Where you work (optional)" error={fields.location}>
+          <select className={fieldClass} value={location} onChange={(event) => setLocation(event.target.value)}>
             <option value="">Choose a place</option>
             {placeGroups.map((group) => (
               <optgroup key={group.country} label={group.country === 'thailand' ? 'Thailand' : 'Israel'}>
