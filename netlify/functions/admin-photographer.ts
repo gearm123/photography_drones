@@ -28,7 +28,8 @@ function firstRow(rows: LeadRow[] | LeadRow): LeadRow | undefined {
 async function findPhotographer(db: ReturnType<typeof database>, id: number): Promise<LeadRow | undefined> {
   const found = await db.sql<LeadRow>`
     SELECT id, name, email, phone, location, equipment, experience, availability, working_areas,
-      hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at
+      hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
+        line_id, utm_source, utm_campaign
     FROM photographer_leads
     WHERE id = ${id}
     LIMIT 1
@@ -106,7 +107,7 @@ export default async function handler(req: Request): Promise<Response> {
         UPDATE photographer_leads
         SET
           name = ${lead.value.name},
-          email = ${lead.value.email},
+          email = ${lead.value.email || null},
           phone = ${lead.value.phone},
           location = ${lead.value.location},
           equipment = ${lead.value.equipment},
@@ -115,13 +116,14 @@ export default async function handler(req: Request): Promise<Response> {
           working_areas = ${lead.value.workingAreas},
           hourly_rate_cents = ${lead.value.hourlyRateCents},
           currency = ${lead.value.currency},
-          specialties = ${lead.value.specialties},
+          specialties = ${lead.value.specialties.length > 0 ? lead.value.specialties : null},
           specialization = ${lead.value.specialization},
           portfolio_urls = ${lead.value.portfolioUrls.length > 0 ? lead.value.portfolioUrls : null},
           portfolio_url = ${lead.value.portfolioUrl}
         WHERE id = ${id}
         RETURNING id, name, email, phone, location, equipment, experience, availability, working_areas,
-          hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at
+          hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
+        line_id, utm_source, utm_campaign
       `
       const row = firstRow(updated)
       if (!row) return json(404, { error: 'Photographer not found.' })
@@ -136,7 +138,8 @@ export default async function handler(req: Request): Promise<Response> {
       SET status = ${next}
       WHERE id = ${id} AND status = ${currentStatus}
       RETURNING id, name, email, phone, location, equipment, experience, availability, working_areas,
-        hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at
+        hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
+        line_id, utm_source, utm_campaign
     `
     const row = firstRow(updated)
     if (!row) return json(409, { error: 'That application changed. Refresh and try again.' })

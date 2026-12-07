@@ -44,6 +44,9 @@ export type PhotographerLead = {
   specialization: Specialization
   portfolioUrls: string[]
   portfolioUrl: string | null
+  lineId: string | null
+  utmSource: string | null
+  utmCampaign: string | null
 }
 
 export type FieldErrors = Record<string, string>
@@ -115,7 +118,6 @@ function isCurrency(value: string): value is Currency {
 
 function checkSpecialties(values: string[]): { error?: string; value: ServiceTier[] } {
   const unique = [...new Set(values.map((value) => value.trim()).filter(Boolean))]
-  if (unique.length === 0) return { error: 'Select at least one specialty.', value: [] }
   if (!unique.every(isService)) return { error: 'Select a specialty from the list.', value: [] }
   return { value: unique }
 }
@@ -208,6 +210,10 @@ function keepOptional(value: string, max: number): string | null {
   return text.length >= 2 ? text : null
 }
 
+function keepText(value: string, max: number): string | null {
+  return clipText(value, max) || null
+}
+
 function checkCity(value: string): { error?: string; value: string } {
   const city = clipText(value, 120)
   if (city.length >= 2) return { value: city }
@@ -232,12 +238,17 @@ export function validatePhotographer(
     currency: string
     specialties: string[]
     portfolios: string[]
+    lineId?: string
+    utmSource?: string
+    utmCampaign?: string
   },
   legacy: PhotographerLegacy = {},
+  // Only the public sign-up requires equipment; admin edits of older records do not.
+  { requireEquipment = false }: { requireEquipment?: boolean } = {},
 ): { ok: true; value: PhotographerLead } | { ok: false; fields: FieldErrors } {
   const fields: FieldErrors = {}
   const name = checkName(input.name)
-  const email = checkEmail(input.email)
+  const email = input.email.trim() ? checkEmail(input.email) : { value: '' }
   const phone = normalizePhone(input.phone)
   const location = checkCity(input.location || legacy.location || '')
   const equipment = { value: keepOptional(input.equipment || legacy.equipment || '', 400) }
@@ -253,9 +264,10 @@ export function validatePhotographer(
   if (email.error) fields.email = email.error
   if (phone.error) fields.phone = phone.error
   if (location.error) fields.location = location.error
+  if (requireEquipment && !equipment.value) fields.equipment = 'Choose your equipment.'
   if (specialties.error) fields.specialties = specialties.error
 
-  if (Object.keys(fields).length > 0 || specialties.value.length === 0) {
+  if (Object.keys(fields).length > 0) {
     return { ok: false, fields }
   }
 
@@ -277,6 +289,9 @@ export function validatePhotographer(
       specialization: specialties.value.length === 1 ? specialties.value[0] : 'multiple',
       portfolioUrls,
       portfolioUrl: portfolioUrls[0] ?? null,
+      lineId: keepOptional(input.lineId ?? '', 50),
+      utmSource: keepText(input.utmSource ?? '', 100),
+      utmCampaign: keepText(input.utmCampaign ?? '', 100),
     },
   }
 }
@@ -302,7 +317,7 @@ function asStringList(value: unknown): string[] {
   return []
 }
 
-export function readPhotographerBody(body: unknown) {
+export function readPhotographerBody(body: unknown, options?: { requireEquipment?: boolean }) {
   const record = isRecord(body) ? body : {}
   const portfolios = Array.isArray(record.portfolios)
     ? asStringList(record.portfolios)
@@ -324,5 +339,8 @@ export function readPhotographerBody(body: unknown) {
     currency: asString(record.currency),
     specialties: asStringList(record.specialties),
     portfolios,
-  })
+    lineId: asString(record.lineId),
+    utmSource: asString(record.utmSource),
+    utmCampaign: asString(record.utmCampaign),
+  }, {}, options)
 }

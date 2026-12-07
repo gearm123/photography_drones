@@ -4,11 +4,11 @@ import { submitPhotographerForm } from '../../src/lib/netlifyForm.ts'
 import { mapPhotographer } from '../../src/lib/photographerRecord.ts'
 import { checkSpam, database, errorText, json, readJson, saveFailed } from './leadHttp.ts'
 
-type ExistingRow = { email: string; phone: string | null }
+type ExistingRow = { email: string | null; phone: string | null }
 type LeadRow = Record<string, unknown>
 
 function alreadyRegistered(rows: ExistingRow[], email: string, phone: string): FieldErrors | null {
-  const emailTaken = rows.some((row) => row.email.toLowerCase() === email)
+  const emailTaken = rows.some((row) => row.email?.toLowerCase() === email)
   const phoneTaken = rows.some((row) => row.phone === phone)
   if (!emailTaken && !phoneTaken) return null
   const fields: FieldErrors = {}
@@ -25,7 +25,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (spam.action === 'discard') return json(200, { ok: true })
   if (spam.action === 'reject') return spam.response
 
-  const lead = readPhotographerBody(parsed.body)
+  const lead = readPhotographerBody(parsed.body, { requireEquipment: true })
   if (!lead.ok) return json(400, { error: 'Check the highlighted fields.', fields: lead.fields })
 
   try {
@@ -55,11 +55,14 @@ export default async function handler(req: Request): Promise<Response> {
         currency,
         specialties,
         portfolio_urls,
-        status
+        status,
+        line_id,
+        utm_source,
+        utm_campaign
       )
       VALUES (
         ${lead.value.name},
-        ${lead.value.email},
+        ${lead.value.email || null},
         ${lead.value.location},
         ${lead.value.specialization},
         ${lead.value.portfolioUrl},
@@ -70,12 +73,16 @@ export default async function handler(req: Request): Promise<Response> {
         ${lead.value.workingAreas},
         ${lead.value.hourlyRateCents},
         ${lead.value.currency},
-        ${lead.value.specialties},
+        ${lead.value.specialties.length > 0 ? lead.value.specialties : null},
         ${lead.value.portfolioUrls.length > 0 ? lead.value.portfolioUrls : null},
-        'pending'
+        'pending',
+        ${lead.value.lineId},
+        ${lead.value.utmSource},
+        ${lead.value.utmCampaign}
       )
       RETURNING id, name, email, phone, location, equipment, experience, availability, working_areas,
-        hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at
+        hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
+        line_id, utm_source, utm_campaign
     `
     const row = asRows(inserted)[0]
     if (row) {

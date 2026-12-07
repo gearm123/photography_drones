@@ -111,15 +111,15 @@ export const en = {
     eyebrow: 'For photographers',
     title: 'Why photographers join Tripframe.',
     intro:
-      'You do not need a studio or a long client list. If you have some experience and the motivation to take the work, you can join the community and get shoots. Travelers, hotels, and events request photographers in the app. You are not asked to bring your own clients.',
+      'You do not need a studio or a long client list. Beginners and experienced photographers are both welcome to join the community and get shoots. Travelers, hotels, and events request photographers in the app. You are not asked to bring your own clients.',
     reasons: [
       {
         title: 'The work comes to you',
         body: 'Travelers, hotels, sports events, and commercial events request a photographer in the Tripframe apps. You are not chasing desks, group chats, or hopeful messages.',
       },
       {
-        title: 'Experience is enough',
-        body: 'You do not have to be a full-time professional. People with real experience and the motivation to show up can join and get work.',
+        title: 'All levels are welcome',
+        body: 'You do not have to be a full-time professional. Beginners and experienced photographers are both welcome.',
       },
       {
         title: 'You work your own places',
@@ -143,11 +143,11 @@ export const en = {
     steps: [
       {
         title: 'Apply on this page',
-        body: 'Send your name, email, WhatsApp number, where you work in Thailand or Israel, and the kinds of photography you offer. The rest can wait.',
+        body: 'Send your name, WhatsApp or LINE number, where you work in Thailand or Israel, and your equipment. The rest can wait.',
       },
       {
         title: 'Wait for review',
-        body: 'The application stays pending until Tripframe reviews it. We write to the email on the application if we need to reach you.',
+        body: 'The application stays pending until Tripframe reviews it. We contact you on WhatsApp or LINE.',
       },
       {
         title: 'Your public profile is prepared',
@@ -165,7 +165,7 @@ export const en = {
       {
         question: 'Why should I join?',
         answer:
-          'Travelers, hotels, and event organizers will look for a photographer in the Tripframe apps. You do not need to be a celebrated photographer. Some experience and the motivation to work are enough. You choose your places and specialties, and you apply once on this website.',
+          'Travelers, hotels, and event organizers will look for a photographer in the Tripframe apps. You do not need to be a celebrated photographer: beginners and experienced photographers are both welcome. You choose your places and specialties, and you apply once on this website.',
       },
       {
         question: 'What does it cost to apply?',
@@ -174,7 +174,7 @@ export const en = {
       {
         question: 'Who can join?',
         answer:
-          'Anyone with some experience and the motivation to take the work. You do not need a famous portfolio or years as a full-time photographer. A phone, a camera, or a drone is enough to apply. Tripframe reviews every application.',
+          'Beginners and experienced photographers are both welcome. You do not need a famous portfolio or years as a full-time photographer. A phone, a camera, or a drone is enough to apply. Tripframe reviews every application.',
       },
       {
         question: 'When am I paid?',
@@ -212,19 +212,20 @@ export const en = {
     eyebrow: 'Early access',
     title: 'Photographers apply here.',
     intro:
-      'This website registers photographers only. Some experience and the motivation to work are enough to apply. Travelers, hotels, and events find a photographer in the Tripframe apps for iPhone and Android. Those apps are still being built.',
+      'This website registers photographers only. Beginners and experienced photographers are both welcome to apply. Travelers, hotels, and events find a photographer in the Tripframe apps for iPhone and Android. Those apps are still being built.',
     travelersTitle: 'For travelers',
     travelersBody:
       'Find a photographer in the Tripframe app. There is no traveler sign-up on this website. The iPhone and Android apps are still being built, so the buttons below do not open a store.',
     formTitle: 'For photographers',
     formBody:
-      'Name, email, WhatsApp, where you work in Thailand or Israel, and the photography you offer are required. You do not need to be a full-time photographer. Everything else is optional. Every application is saved as pending.',
+      'Name, WhatsApp or LINE, where you work, and equipment are required. Beginners and experienced photographers are both welcome. Everything else is optional. Every application is saved as pending.',
     received: 'Application received.',
-    success: 'Thanks, {name}. Your application for {location} is saved as Pending.',
+    success: 'Thanks! We’ll contact you on WhatsApp or LINE within 1–2 days.',
     name: 'Name',
     email: 'Email',
-    phone: 'Phone / WhatsApp',
+    phone: 'WhatsApp or LINE',
     phonePlaceholder: '+66 81 234 5678',
+    lineId: 'LINE ID (optional)',
     location: 'Where you work',
     chooseCity: 'Choose a place',
     countries: { thailand: 'Thailand', israel: 'Israel' },
@@ -236,6 +237,7 @@ export const en = {
     skip: 'Not now',
     equipment: 'Equipment',
     equipmentPlaceholder: 'Camera bodies, lenses, drone',
+    chooseEquipment: 'Choose equipment',
     experience: 'Experience',
     experiencePlaceholder: '8 years, mostly travel and portraits',
     availability: 'Availability',
@@ -357,6 +359,7 @@ export const en = {
     'Use 120 characters or fewer.': 'Use 120 characters or fewer.',
     'Enter a place, not a link.': 'Enter a place, not a link.',
     'List the equipment you shoot with.': 'List the equipment you shoot with.',
+    'Choose your equipment.': 'Choose your equipment.',
     'Describe your experience.': 'Describe your experience.',
     'Describe when you are available.': 'Describe when you are available.',
     'List the areas where you work.': 'List the areas where you work.',

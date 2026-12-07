@@ -54,7 +54,10 @@ export default async function handler(req: Request): Promise<Response> {
         portfolio_urls,
         portfolio_url,
         status,
-        created_at
+        created_at,
+        line_id,
+        utm_source,
+        utm_campaign
       FROM photographer_leads
       ORDER BY created_at DESC
       LIMIT 500

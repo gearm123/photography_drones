@@ -123,15 +123,15 @@ export const fr: Copy = {
     eyebrow: 'Pour les photographes',
     title: 'Pourquoi les photographes rejoignent Tripframe.',
     intro:
-      'Pas besoin d’un studio ni d’une longue liste de clients. Avec un peu d’expérience et l’envie de prendre le travail, vous pouvez rejoindre la communauté et obtenir des séances. Voyageurs, hôtels et événements demandent un photographe dans l’application. On ne vous demande pas d’amener vos propres clients.',
+      'Pas besoin d’un studio ni d’une longue liste de clients. Les débutants comme les photographes expérimentés peuvent rejoindre la communauté et obtenir des séances. Voyageurs, hôtels et événements demandent un photographe dans l’application. On ne vous demande pas d’amener vos propres clients.',
     reasons: [
       {
         title: 'Le travail vient à vous',
         body: 'Voyageurs, hôtels, événements sportifs et événements commerciaux demandent un photographe dans les applications Tripframe. Vous ne courez plus après les réceptions, les groupes ou les messages au hasard.',
       },
       {
-        title: 'L’expérience suffit',
-        body: 'Vous n’avez pas à être photographe à temps plein. Des personnes avec une vraie expérience et l’envie de se présenter peuvent rejoindre et obtenir du travail.',
+        title: 'Tous les niveaux sont les bienvenus',
+        body: 'Vous n’avez pas à être photographe à temps plein. Les débutants comme les photographes expérimentés sont les bienvenus.',
       },
       {
         title: 'Vous travaillez là où vous êtes',
@@ -155,11 +155,11 @@ export const fr: Copy = {
     steps: [
       {
         title: 'Candidater sur cette page',
-        body: 'Indiquez votre nom, votre e-mail, votre WhatsApp, où vous travaillez en Thaïlande ou en Israël, et les photos que vous proposez. Le reste peut attendre.',
+        body: 'Indiquez votre nom, votre numéro WhatsApp ou LINE, où vous travaillez en Thaïlande ou en Israël, et votre matériel. Le reste peut attendre.',
       },
       {
         title: 'Attendre l’examen',
-        body: 'La candidature reste en attente jusqu’à l’examen par Tripframe. Nous écrivons à l’adresse de la candidature si nous devons vous joindre.',
+        body: 'La candidature reste en attente jusqu’à l’examen par Tripframe. Nous vous contactons sur WhatsApp ou LINE.',
       },
       {
         title: 'Votre profil public est préparé',
@@ -177,7 +177,7 @@ export const fr: Copy = {
       {
         question: 'Pourquoi rejoindre ?',
         answer:
-          'Voyageurs, hôtels et organisateurs chercheront un photographe dans les applications Tripframe. Vous n’avez pas besoin d’être un photographe connu. Un peu d’expérience et l’envie de travailler suffisent. Vous choisissez vos lieux et vos spécialités, et vous candidatez une fois sur ce site.',
+          'Voyageurs, hôtels et organisateurs chercheront un photographe dans les applications Tripframe. Vous n’avez pas besoin d’être un photographe connu : les débutants comme les photographes expérimentés sont les bienvenus. Vous choisissez vos lieux et vos spécialités, et vous candidatez une fois sur ce site.',
       },
       {
         question: 'Combien coûte la candidature ?',
@@ -186,7 +186,7 @@ export const fr: Copy = {
       {
         question: 'Qui peut rejoindre ?',
         answer:
-          'Toute personne avec un peu d’expérience et l’envie de prendre le travail. Pas besoin d’un portfolio célèbre ni d’années à temps plein. Un téléphone, un appareil ou un drone suffit pour candidater. Tripframe examine chaque candidature.',
+          'Les débutants comme les photographes expérimentés sont les bienvenus. Pas besoin d’un portfolio célèbre ni d’années à temps plein. Un téléphone, un appareil ou un drone suffit pour candidater. Tripframe examine chaque candidature.',
       },
       {
         question: 'Quand suis-je payé ?',
@@ -225,19 +225,20 @@ export const fr: Copy = {
     eyebrow: 'Accès anticipé',
     title: 'Les photographes candidatent ici.',
     intro:
-      'Ce site inscrit uniquement des photographes. Un peu d’expérience et l’envie de travailler suffisent pour candidater. Voyageurs, hôtels et événements trouvent un photographe dans les applications Tripframe pour iPhone et Android. Ces applications sont encore en construction.',
+      'Ce site inscrit uniquement des photographes. Les débutants comme les photographes expérimentés peuvent candidater. Voyageurs, hôtels et événements trouvent un photographe dans les applications Tripframe pour iPhone et Android. Ces applications sont encore en construction.',
     travelersTitle: 'Pour les voyageurs',
     travelersBody:
       'Trouvez un photographe dans l’application Tripframe. Il n’y a pas d’inscription voyageur sur ce site. Les applications iPhone et Android sont encore en construction, donc les boutons ci-dessous n’ouvrent pas de boutique.',
     formTitle: 'Pour les photographes',
     formBody:
-      'Le nom, l’e-mail, WhatsApp, le lieu de travail en Thaïlande ou en Israël et le type de photo sont obligatoires. Vous n’avez pas à être photographe à temps plein. Tout le reste est facultatif. Chaque candidature est enregistrée en attente.',
+      'Le nom, WhatsApp ou LINE, le lieu de travail et le matériel sont obligatoires. Les débutants comme les photographes expérimentés sont les bienvenus. Tout le reste est facultatif. Chaque candidature est enregistrée en attente.',
     received: 'Candidature reçue.',
-    success: 'Merci, {name}. Votre candidature pour {location} est enregistrée en attente.',
+    success: 'Merci ! Nous vous contacterons sur WhatsApp ou LINE sous 1 à 2 jours.',
     name: 'Nom',
     email: 'E-mail',
-    phone: 'Téléphone / WhatsApp',
+    phone: 'WhatsApp ou LINE',
     phonePlaceholder: '+66 81 234 5678',
+    lineId: 'Identifiant LINE (facultatif)',
     location: 'Où vous travaillez',
     chooseCity: 'Choisir un lieu',
     countries: { thailand: 'Thaïlande', israel: 'Israël' },
@@ -249,6 +250,7 @@ export const fr: Copy = {
     skip: 'Pas maintenant',
     equipment: 'Matériel',
     equipmentPlaceholder: 'Boîtiers, objectifs, drone',
+    chooseEquipment: 'Choisir le matériel',
     experience: 'Expérience',
     experiencePlaceholder: '8 ans, surtout voyage et portraits',
     availability: 'Disponibilité',
@@ -371,6 +373,7 @@ export const fr: Copy = {
     'Use 120 characters or fewer.': '120 caractères maximum.',
     'Enter a place, not a link.': 'Indiquez un lieu, pas un lien.',
     'List the equipment you shoot with.': 'Indiquez le matériel avec lequel vous photographiez.',
+    'Choose your equipment.': 'Choisissez votre matériel.',
     'Describe your experience.': 'Décrivez votre expérience.',
     'Describe when you are available.': 'Décrivez vos disponibilités.',
     'List the areas where you work.': 'Indiquez les zones où vous travaillez.',

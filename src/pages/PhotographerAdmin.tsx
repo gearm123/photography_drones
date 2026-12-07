@@ -277,9 +277,13 @@ function PhotographerDetail({
       </p>
       <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
         <Detail label="Email">
-          <a href={`mailto:${lead.email}`} className="underline decoration-line underline-offset-4">
-            {lead.email}
-          </a>
+          {lead.email ? (
+            <a href={`mailto:${lead.email}`} className="underline decoration-line underline-offset-4">
+              {lead.email}
+            </a>
+          ) : (
+            'Not provided'
+          )}
         </Detail>
         <Detail label="WhatsApp">
           {whatsapp ? (
@@ -290,6 +294,7 @@ function PhotographerDetail({
             'Not provided'
           )}
         </Detail>
+        <Detail label="LINE ID">{shown(lead.lineId)}</Detail>
         <Detail label="Specialties">
           {lead.specialties.length > 0
             ? lead.specialties.map((item) => labelFor(item, [...serviceOptions, ...specializationOptions])).join(', ')
@@ -315,6 +320,8 @@ function PhotographerDetail({
             'Not provided'
           )}
         </Detail>
+        <Detail label="UTM source">{shown(lead.utmSource)}</Detail>
+        <Detail label="UTM campaign">{shown(lead.utmCampaign)}</Detail>
         <Detail label="Submitted">{formatWhen(lead.createdAt)}</Detail>
       </dl>
       {notice ? <p className="mt-5 text-sm text-muted">{notice}</p> : null}
@@ -463,8 +470,8 @@ function EditForm({
         <EditorField label="Name" error={fields.name || serverFields.name}>
           <input className={fieldClass} value={name} onChange={(event) => setName(event.target.value)} required />
         </EditorField>
-        <EditorField label="Email" error={fields.email || serverFields.email}>
-          <input className={fieldClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+        <EditorField label="Email (optional)" error={fields.email || serverFields.email}>
+          <input className={fieldClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
         </EditorField>
         <EditorField label="WhatsApp" error={fields.phone || serverFields.phone}>
           <input className={fieldClass} value={phone} onChange={(event) => setPhone(event.target.value)} required />

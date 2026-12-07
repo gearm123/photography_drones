@@ -53,6 +53,21 @@ function Honeypot({ formId }: { formId: string }) {
   )
 }
 
+// The language links reload the page without the query string, so keep the ad tags for this visit.
+function readUtm() {
+  const params = new URLSearchParams(window.location.search)
+  const read = (name: string) => {
+    const fromUrl = params.get(name) ?? ''
+    try {
+      if (fromUrl) sessionStorage.setItem(name, fromUrl)
+      return fromUrl || (sessionStorage.getItem(name) ?? '')
+    } catch {
+      return fromUrl
+    }
+  }
+  return { utmSource: read('utm_source'), utmCampaign: read('utm_campaign') }
+}
+
 function useLeadSubmit(endpoint: string) {
   const [status, setStatus] = useState<Status>('idle')
   const [formError, setFormError] = useState('')
@@ -126,13 +141,14 @@ function TravelerApps() {
 }
 
 function PhotographerForm() {
-  const { t, fill } = useLanguage()
+  const { t } = useLanguage()
   const formId = useId()
   const lead = useLeadSubmit('/api/photographer-leads')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [location, setLocation] = useState('')
+  const [lineId, setLineId] = useState('')
   const [equipment, setEquipment] = useState('')
   const [experience, setExperience] = useState('')
   const [availability, setAvailability] = useState('')
@@ -141,6 +157,10 @@ function PhotographerForm() {
   const [portfolio, setPortfolio] = useState('')
   const formRef = useRef<HTMLFormElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    readUtm()
+  }, [])
 
   function toggleSpecialty(value: string) {
     setSpecialties((current) =>
@@ -169,7 +189,9 @@ function PhotographerForm() {
       currency: '',
       specialties,
       portfolios: [portfolio],
-    })
+      lineId,
+      ...readUtm(),
+    }, {}, { requireEquipment: true })
     if (!result.ok) {
       lead.setFieldErrors(result.fields)
       lead.setFormError('Check the highlighted fields.')
@@ -193,6 +215,9 @@ function PhotographerForm() {
         currency: result.value.currency ?? '',
         specialties: result.value.specialties,
         portfolios: result.value.portfolioUrls,
+        lineId: result.value.lineId ?? '',
+        utmSource: result.value.utmSource ?? '',
+        utmCampaign: result.value.utmCampaign ?? '',
       },
       website,
     )
@@ -234,7 +259,6 @@ function PhotographerForm() {
     message ? [{ key, label: fieldLabel(key), message: show(message) ?? message }] : [],
   )
   const cityName = (value: string) => (value in t.leads.cityNames ? t.leads.cityNames[value as keyof typeof t.leads.cityNames] : value)
-  const thanks = fill(t.leads.success, { name: name.trim(), location: cityName(location) })
 
   return (
     <article id="photographers" className="scroll-mt-28 rounded-[1.8rem] bg-ink p-6 text-foam sm:p-8">
@@ -243,7 +267,7 @@ function PhotographerForm() {
       {lead.status === 'success' ? (
         <div role="status" className="mt-8 rounded-2xl bg-white/10 px-5 py-6">
           <p className="font-display text-2xl">{t.leads.received}</p>
-          <p className={`mt-2 text-sm ${quiet}`}>{thanks}</p>
+          <p className={`mt-2 text-sm ${quiet}`}>{t.leads.success}</p>
         </div>
       ) : (
         <form ref={formRef} className="relative mt-8 space-y-5" onSubmit={onSubmit} noValidate>
@@ -267,7 +291,7 @@ function PhotographerForm() {
               )}
             </div>
           ) : null}
-          <Field id={`${formId}-name`} label={t.leads.name} error={show(lead.fieldErrors.name)} errorClassName={errorTone}>
+          <Field id={`${formId}-name`} label={`${t.leads.name} *`} error={show(lead.fieldErrors.name)} errorClassName={errorTone}>
             <input
               id={`${formId}-name`}
               name="name"
@@ -292,12 +316,11 @@ function PhotographerForm() {
               className={controlClass(Boolean(lead.fieldErrors.email))}
               aria-invalid={Boolean(lead.fieldErrors.email)}
               aria-describedby={lead.fieldErrors.email ? `${formId}-email-error` : undefined}
-              required
             />
           </Field>
           <Field
             id={`${formId}-phone`}
-            label={t.leads.phone}
+            label={`${t.leads.phone} *`}
             error={show(lead.fieldErrors.phone)}
             errorClassName={errorTone}
           >
@@ -316,7 +339,18 @@ function PhotographerForm() {
               required
             />
           </Field>
-          <Field id={`${formId}-location`} label={t.leads.location} error={show(lead.fieldErrors.location)} errorClassName={errorTone}>
+          <Field id={`${formId}-line`} label={t.leads.lineId}>
+            <input
+              id={`${formId}-line`}
+              name="lineId"
+              autoComplete="off"
+              maxLength={50}
+              value={lineId}
+              onChange={(event) => setLineId(event.target.value)}
+              className={fieldClass}
+            />
+          </Field>
+          <Field id={`${formId}-location`} label={`${t.leads.location} *`} error={show(lead.fieldErrors.location)} errorClassName={errorTone}>
             <select
               id={`${formId}-location`}
               name="location"
@@ -336,6 +370,16 @@ function PhotographerForm() {
                     </option>
                   ))}
                 </optgroup>
+              ))}
+            </select>
+          </Field>
+          <Field id={`${formId}-equipment`} label={`${t.leads.equipment} *`} error={show(lead.fieldErrors.equipment)} errorClassName={errorTone}>
+            <select id={`${formId}-equipment`} name="equipment" value={equipment} onChange={(event) => setEquipment(event.target.value)} className={controlClass(Boolean(lead.fieldErrors.equipment))} aria-invalid={Boolean(lead.fieldErrors.equipment)} aria-describedby={lead.fieldErrors.equipment ? `${formId}-equipment-error` : undefined} required>
+              <option value="">{t.leads.chooseEquipment}</option>
+              {equipmentOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {t.leads.equipmentOptions[option.value]}
+                </option>
               ))}
             </select>
           </Field>
@@ -403,16 +447,6 @@ function PhotographerForm() {
               </p>
             ) : null}
           </fieldset>
-          <Field id={`${formId}-equipment`} label={t.leads.equipment} error={show(lead.fieldErrors.equipment)} errorClassName={errorTone}>
-            <select id={`${formId}-equipment`} name="equipment" value={equipment} onChange={(event) => setEquipment(event.target.value)} className={fieldClass}>
-              <option value="">{t.leads.skip}</option>
-              {equipmentOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t.leads.equipmentOptions[option.value]}
-                </option>
-              ))}
-            </select>
-          </Field>
           <Field id={`${formId}-experience`} label={t.leads.experience} error={show(lead.fieldErrors.experience)} errorClassName={errorTone}>
             <select id={`${formId}-experience`} name="experience" value={experience} onChange={(event) => setExperience(event.target.value)} className={fieldClass}>
               <option value="">{t.leads.skip}</option>

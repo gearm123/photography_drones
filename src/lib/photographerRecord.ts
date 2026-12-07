@@ -14,6 +14,9 @@ export type PhotographerRecord = {
   portfolioUrls: string[]
   status: string
   createdAt: string
+  lineId: string
+  utmSource: string
+  utmCampaign: string
 }
 
 type LeadRow = Record<string, unknown>
@@ -56,9 +59,14 @@ export function mapPhotographer(row: LeadRow): PhotographerRecord {
     workingAreas: text(row.working_areas),
     hourlyRateCents: text(row.hourly_rate_cents),
     currency: text(row.currency),
-    specialties: specialties.length > 0 ? specialties : textList(row.specialization),
+    // A sign-up with no specialty is stored as 'multiple'; only older rows without a phone fall back to it.
+    specialties:
+      specialties.length > 0 ? specialties : row.specialization === 'multiple' && row.phone ? [] : textList(row.specialization),
     portfolioUrls: portfolioUrls.length > 0 ? portfolioUrls : portfolioUrl ? [portfolioUrl] : [],
     status: text(row.status) || 'pending',
     createdAt: text(row.created_at),
+    lineId: text(row.line_id),
+    utmSource: text(row.utm_source),
+    utmCampaign: text(row.utm_campaign),
   }
 }

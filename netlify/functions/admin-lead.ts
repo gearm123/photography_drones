@@ -17,7 +17,8 @@ export default async function handler(req: Request): Promise<Response> {
   try {
     const found = await database().sql<LeadRow>`
       SELECT id, name, email, phone, location, equipment, experience, availability, working_areas,
-        hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at
+        hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
+        line_id, utm_source, utm_campaign
       FROM photographer_leads
       WHERE id = ${id}
       LIMIT 1
