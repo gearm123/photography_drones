@@ -45,7 +45,7 @@ if (visible.includes('Get Early Access') || visible.includes('id="travelers"')) 
 if (!visible.includes('Language selection') || !visible.includes('>EN<') || !visible.includes('href="/he/"') || !visible.includes('href="/fr/"') || !visible.includes('href="/ru/"') || !visible.includes('href="/th/"')) {
   throw new Error('Prerendered HTML is missing the language links')
 }
-if (!visible.includes('rel="canonical" href="https://tripframe.netlify.app/"') || !visible.includes('"@type":"FAQPage"') || !visible.includes('hreflang="x-default"')) {
+if (!visible.includes('rel="canonical" href="https://photography-invite.netlify.app/"') || !visible.includes('"@type":"FAQPage"') || !visible.includes('hreflang="x-default"')) {
   throw new Error('Prerendered HTML is missing search metadata')
 }
 
@@ -69,17 +69,17 @@ mkdirSync(path.resolve('dist/admin'), { recursive: true })
 writeFileSync(path.resolve('dist/admin/index.html'), admin)
 
 const privacy = readFileSync(path.resolve('dist/privacy/index.html'), 'utf8')
-if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !privacy.includes('rel="canonical" href="https://tripframe.netlify.app/privacy/"')) {
+if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !privacy.includes('rel="canonical" href="https://photography-invite.netlify.app/privacy/"')) {
   throw new Error('Privacy page is missing search metadata')
 }
 const sitemap = readFileSync(path.resolve('dist/sitemap.xml'), 'utf8')
 for (const url of [
-  'https://tripframe.netlify.app/',
-  'https://tripframe.netlify.app/he/',
-  'https://tripframe.netlify.app/fr/',
-  'https://tripframe.netlify.app/ru/',
-  'https://tripframe.netlify.app/th/',
-  'https://tripframe.netlify.app/privacy/',
+  'https://photography-invite.netlify.app/',
+  'https://photography-invite.netlify.app/he/',
+  'https://photography-invite.netlify.app/fr/',
+  'https://photography-invite.netlify.app/ru/',
+  'https://photography-invite.netlify.app/th/',
+  'https://photography-invite.netlify.app/privacy/',
 ]) {
   if (!sitemap.includes(`<loc>${url}</loc>`)) throw new Error(`Sitemap is missing ${url}`)
 }

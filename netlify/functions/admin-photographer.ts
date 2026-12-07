@@ -11,7 +11,7 @@ import { database, errorText, json, readJson, saveFailed } from './leadHttp.ts'
 type LeadRow = Record<string, unknown>
 
 function siteOrigin(): string {
-  return process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://tripframe.netlify.app'
+  return process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://photography-invite.netlify.app'
 }
 
 function photographerId(req: Request): number | null {

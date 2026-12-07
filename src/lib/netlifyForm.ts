@@ -15,7 +15,7 @@ export async function submitPhotographerForm(
   photographer: PhotographerRecord,
   origin: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const site = origin.trim().replace(/\/$/, '') || 'https://tripframe.netlify.app'
+  const site = origin.trim().replace(/\/$/, '') || 'https://photography-invite.netlify.app'
   const specialties = photographer.specialties
     .map((value) => labels.find((option) => option.value === value)?.label ?? value)
     .join(', ')

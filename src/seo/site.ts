@@ -1,7 +1,7 @@
 import type { Locale } from '../i18n/types.ts'
 
 /** Public site origin. Replace this when Tripframe has its own domain. */
-export const SITE_ORIGIN = 'https://tripframe.netlify.app'
+export const SITE_ORIGIN = 'https://photography-invite.netlify.app'
 
 export const SITE_NAME = 'Tripframe'
 export const SUPPORT_EMAIL = 'hello@tripframe.com'

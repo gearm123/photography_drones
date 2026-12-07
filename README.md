@@ -68,7 +68,7 @@ Before the deploy, set these environment variables on the Netlify site:
 
 Without `ADMIN_PASSWORD`, the public form can still save applications, but `/admin` cannot sign in. Form notification emails are configured in the Netlify UI, not with an environment variable.
 
-After the site has a real domain, replace `https://tripframe.netlify.app` in:
+After the site has a real domain, replace `https://photography-invite.netlify.app` in:
 
 - `src/seo/site.ts` (this origin is copied into each language page during the build)
 - `index.html`

@@ -102,7 +102,7 @@ export default async function handler(req: Request): Promise<Response> {
 }
 
 function siteOrigin(): string {
-  return process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://tripframe.netlify.app'
+  return process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://photography-invite.netlify.app'
 }
 
 function asRows(rows: LeadRow[] | LeadRow): LeadRow[] {
