@@ -27,6 +27,7 @@ export async function submitPhotographerForm(
     email: clip(photographer.email, 120),
     phone: clip(photographer.phone, 40),
     'line-id': clip(photographer.lineId, 50),
+    'utm-source': clip(photographer.utmSource, 100),
     location: clip(cityLine(photographer.location), 120),
     'working-areas': clip(areasLine(photographer.workingAreas), 800),
     specialties: clip(specialties, 200),
