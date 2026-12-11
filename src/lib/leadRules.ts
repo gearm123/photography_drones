@@ -33,6 +33,7 @@ export type PhotographerLead = {
   name: string
   email: string
   phone: string
+  phoneNormalized: string | null
   location: string
   equipment: string | null
   experience: string | null
@@ -74,6 +75,13 @@ function checkName(value: string): { error?: string; value: string } {
   return { value: name }
 }
 
+function checkLooseName(value: string): { error?: string; value: string } {
+  const name = collapse(value).replace(/[<>]/g, '').slice(0, 80)
+  if (!name) return { error: 'Enter your name.', value: name }
+  if (LINK.test(name)) return { error: NO_LINK, value: name }
+  return { value: name }
+}
+
 function checkEmail(value: string): { error?: string; value: string } {
   const email = collapse(value).toLowerCase()
   if (!email) return { error: 'Enter your email.', value: email }
@@ -89,7 +97,16 @@ function checkPlace(value: string, emptyMessage: string): { error?: string; valu
   return { value: place }
 }
 
-export function normalizePhone(value: string): { error?: string; value: string } {
+const LINK = /https?:|www\.|:\/\//i
+export const PHONE_HINT = 'Enter a phone number, or your LINE ID in the field below'
+export const NO_LINK = 'Remove the link and enter text only.'
+
+function digitCount(value: string): number {
+  return (value.match(/\p{Nd}/gu) ?? []).length
+}
+
+/** Best-effort international form; returns null when nothing sensible can be derived. Never an error. */
+export function bestEffortPhone(value: string): string | null {
   let compact = value.trim().replace(/[\s().-]/g, '')
   if (compact.startsWith('00')) compact = `+${compact.slice(2)}`
   if (/^0[689]\d{8}$/.test(compact)) compact = `+66${compact.slice(1)}`
@@ -97,10 +114,7 @@ export function normalizePhone(value: string): { error?: string; value: string }
   if (/^0[2-9]\d{7,8}$/.test(compact)) compact = `+972${compact.slice(1)}`
   if (/^5\d{8}$/.test(compact)) compact = `+972${compact}`
   if (/^972\d{8,9}$/.test(compact)) compact = `+${compact}`
-  if (/^\+[1-9]\d{7,14}$/.test(compact)) return { value: compact }
-  const loose = compact.replace(/[^\d+]/g, '')
-  if (loose.length >= 9 && loose.length <= 16) return { value: loose }
-  return { error: 'Enter a WhatsApp number, like +66 81 234 5678 or +972 50 123 4567.', value: '' }
+  return /^\+[1-9]\d{7,14}$/.test(compact) ? compact : null
 }
 
 function checkRate(value: string): { cents: number | null } {
@@ -240,9 +254,14 @@ export function validatePhotographer(
   legacy: PhotographerLegacy = {},
 ): { ok: true; value: PhotographerLead } | { ok: false; fields: FieldErrors } {
   const fields: FieldErrors = {}
-  const name = checkName(input.name)
-  const email = input.email.trim() ? checkEmail(input.email) : { value: '' }
-  const phone = normalizePhone(input.phone)
+  const name = checkLooseName(input.name)
+  const email = { value: collapse(input.email).toLowerCase().replace(/[<>]/g, '').slice(0, 120) }
+  const rawPhone = collapse(input.phone).replace(/[<>]/g, '').slice(0, 40)
+  const lineId = keepOptional(input.lineId ?? '', 50)
+  const phone = { value: rawPhone, error: undefined as string | undefined }
+  if (rawPhone && LINK.test(rawPhone)) phone.error = NO_LINK
+  else if (digitCount(rawPhone) < 6 && !lineId) phone.error = PHONE_HINT
+  if (lineId && LINK.test(lineId)) fields.lineId = NO_LINK
   const location = { value: keepOptional(input.location || legacy.location || '', 120) ?? '' }
   const equipment = { value: keepOptional(input.equipment || legacy.equipment || '', 400) }
   const experience = { value: keepOptional(input.experience || legacy.experience || '', 300) }
@@ -254,7 +273,6 @@ export function validatePhotographer(
   const currency = rate.cents == null ? null : isCurrency(input.currency) ? input.currency : 'ILS'
 
   if (name.error) fields.name = name.error
-  if (email.error) fields.email = email.error
   if (phone.error) fields.phone = phone.error
   if (specialties.error) fields.specialties = specialties.error
 
@@ -269,6 +287,7 @@ export function validatePhotographer(
       name: name.value,
       email: email.value,
       phone: phone.value,
+      phoneNormalized: digitCount(phone.value) >= 6 ? bestEffortPhone(phone.value) : null,
       location: location.value,
       equipment: equipment.value,
       experience: experience.value,
@@ -280,7 +299,7 @@ export function validatePhotographer(
       specialization: specialties.value.length === 1 ? specialties.value[0] : 'multiple',
       portfolioUrls,
       portfolioUrl: portfolioUrls[0] ?? null,
-      lineId: keepOptional(input.lineId ?? '', 50),
+      lineId,
       utmSource: keepText(input.utmSource ?? '', 100),
       utmCampaign: keepText(input.utmCampaign ?? '', 100),
     },

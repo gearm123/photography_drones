@@ -4,18 +4,7 @@ import { submitPhotographerForm } from '../../src/lib/netlifyForm.ts'
 import { mapPhotographer } from '../../src/lib/photographerRecord.ts'
 import { checkSpam, database, errorText, json, readJson, saveFailed } from './leadHttp.ts'
 
-type ExistingRow = { email: string | null; phone: string | null }
 type LeadRow = Record<string, unknown>
-
-function alreadyRegistered(rows: ExistingRow[], email: string, phone: string): FieldErrors | null {
-  const emailTaken = rows.some((row) => row.email?.toLowerCase() === email)
-  const phoneTaken = rows.some((row) => row.phone === phone)
-  if (!emailTaken && !phoneTaken) return null
-  const fields: FieldErrors = {}
-  if (emailTaken) fields.email = 'An application with this email is already saved.'
-  if (phoneTaken) fields.phone = 'An application with this WhatsApp number is already saved.'
-  return fields
-}
 
 export default async function handler(req: Request): Promise<Response> {
   const parsed = await readJson(req)
@@ -30,14 +19,6 @@ export default async function handler(req: Request): Promise<Response> {
 
   try {
     const db = database()
-    const existing = await db.sql<ExistingRow>`
-      SELECT email, phone
-      FROM photographer_leads
-      WHERE lower(email) = ${lead.value.email} OR phone = ${lead.value.phone}
-      LIMIT 5
-    `
-    const duplicate = alreadyRegistered(Array.isArray(existing) ? existing : [], lead.value.email, lead.value.phone)
-    if (duplicate) return json(409, { error: 'This photographer is already registered.', fields: duplicate })
 
     const inserted = await db.sql<LeadRow>`
       INSERT INTO photographer_leads (
@@ -47,6 +28,7 @@ export default async function handler(req: Request): Promise<Response> {
         specialization,
         portfolio_url,
         phone,
+        phone_normalized,
         equipment,
         experience,
         availability,
@@ -66,7 +48,8 @@ export default async function handler(req: Request): Promise<Response> {
         ${lead.value.location || null},
         ${lead.value.specialization},
         ${lead.value.portfolioUrl},
-        ${lead.value.phone},
+        ${lead.value.phone || null},
+        ${lead.value.phoneNormalized},
         ${lead.value.equipment},
         ${lead.value.experience},
         ${lead.value.availability},

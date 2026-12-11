@@ -181,7 +181,7 @@ function TravelerApps() {
   const { t } = useLanguage()
 
   return (
-    <article id="apps" className="scroll-mt-28 rounded-[1.8rem] bg-foam p-6 shadow-[0_24px_50px_-36px_rgba(26,24,20,0.65)] sm:p-8">
+    <article id="apps" className="order-2 scroll-mt-28 lg:order-none rounded-[1.8rem] bg-foam p-6 shadow-[0_24px_50px_-36px_rgba(26,24,20,0.65)] sm:p-8">
       <h3 className="text-3xl">{t.leads.travelersTitle}</h3>
       <p className="mt-3 text-sm text-muted">{t.leads.travelersBody}</p>
       <div className="mt-8">
@@ -292,6 +292,7 @@ function PhotographerForm() {
       name: t.leads.name,
       email: t.leads.email,
       phone: t.leads.phone,
+      lineId: t.leads.lineId,
       location: t.leads.location,
       specialties: t.leads.specialties,
       workingAreas: t.leads.areas,
@@ -313,7 +314,7 @@ function PhotographerForm() {
   const cityName = (value: string) => (value in t.leads.cityNames ? t.leads.cityNames[value as keyof typeof t.leads.cityNames] : value)
 
   return (
-    <article id="photographers" className="scroll-mt-28 rounded-[1.8rem] bg-ink p-6 text-foam sm:p-8">
+    <article id="photographers" className="order-1 scroll-mt-28 lg:order-none rounded-[1.8rem] bg-ink p-6 text-foam sm:p-8">
       <h3 className="text-3xl">{t.leads.formTitle}</h3>
       <p className={`mt-3 text-sm ${quiet}`}>{t.leads.formBody}</p>
       {lead.status === 'success' ? (
@@ -358,7 +359,7 @@ function PhotographerForm() {
           </Field>
           <Field
             id={`${formId}-phone`}
-            label={`${t.leads.phone} *`}
+            label={t.leads.phone}
             error={show(lead.fieldErrors.phone)}
             errorClassName={errorTone}
           >
@@ -374,7 +375,24 @@ function PhotographerForm() {
               className={controlClass(Boolean(lead.fieldErrors.phone))}
               aria-invalid={Boolean(lead.fieldErrors.phone)}
               aria-describedby={lead.fieldErrors.phone ? `${formId}-phone-error` : undefined}
-              required
+            />
+          </Field>
+          <Field
+            id={`${formId}-line`}
+            label={t.leads.lineId}
+            error={show(lead.fieldErrors.lineId)}
+            errorClassName={errorTone}
+          >
+            <input
+              id={`${formId}-line`}
+              name="lineId"
+              autoComplete="off"
+              maxLength={50}
+              value={lineId}
+              onChange={(event) => setLineId(event.target.value)}
+              className={controlClass(Boolean(lead.fieldErrors.lineId))}
+              aria-invalid={Boolean(lead.fieldErrors.lineId)}
+              aria-describedby={lead.fieldErrors.lineId ? `${formId}-line-error` : undefined}
             />
           </Field>
           <button
@@ -487,17 +505,6 @@ function PhotographerForm() {
                   className={controlClass(Boolean(lead.fieldErrors.email))}
                   aria-invalid={Boolean(lead.fieldErrors.email)}
                   aria-describedby={lead.fieldErrors.email ? `${formId}-email-error` : undefined}
-                />
-              </Field>
-              <Field id={`${formId}-line`} label={t.leads.lineId}>
-                <input
-                  id={`${formId}-line`}
-                  name="lineId"
-                  autoComplete="off"
-                  maxLength={50}
-                  value={lineId}
-                  onChange={(event) => setLineId(event.target.value)}
-                  className={fieldClass}
                 />
               </Field>
               <fieldset aria-describedby={lead.fieldErrors.workingAreas ? `${formId}-areas-error` : undefined}>

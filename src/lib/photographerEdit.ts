@@ -14,6 +14,7 @@ export function mergePhotographerEdit(
     name: current.name,
     email: current.email,
     phone: current.phone,
+    lineId: current.lineId ?? '',
     location: current.location,
     equipment: current.equipment,
     experience: current.experience,

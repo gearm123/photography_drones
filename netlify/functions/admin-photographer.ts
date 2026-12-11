@@ -108,7 +108,8 @@ export default async function handler(req: Request): Promise<Response> {
         SET
           name = ${lead.value.name},
           email = ${lead.value.email || null},
-          phone = ${lead.value.phone},
+          phone = ${lead.value.phone || null},
+          phone_normalized = ${lead.value.phoneNormalized},
           location = ${lead.value.location || null},
           equipment = ${lead.value.equipment},
           experience = ${lead.value.experience},
