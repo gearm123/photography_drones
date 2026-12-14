@@ -8,6 +8,8 @@ import {
   isWorkPlace,
   placeGroups,
   rateOptions,
+  thailandPlaces,
+  israelCities,
 } from '../lib/photographerChoices.ts'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { isPhotographerStatus, profileFilters, reviewFilters, statusLabel, type PhotographerStatus, type ProfileAction } from '../lib/photographerStatus.ts'
@@ -19,6 +21,19 @@ const filters: { value: Filter; label: string }[] = [
   ...reviewFilters,
   ...profileFilters,
 ]
+
+// Applications have no country or language field, so the saved place decides the country.
+const countries = ['Thailand', 'Israel', 'Unknown'] as const
+type Country = (typeof countries)[number]
+
+function countryOf(lead: PhotographerRecord): Country {
+  const places = [lead.location, ...lead.workingAreas.split(',')].map((part) => part.trim())
+  for (const place of places) {
+    if ((thailandPlaces as readonly string[]).includes(place)) return 'Thailand'
+    if ((israelCities as readonly string[]).includes(place)) return 'Israel'
+  }
+  return 'Unknown'
+}
 
 const fieldClass =
   'mt-2 w-full rounded-2xl border border-line bg-paper px-4 py-3 text-base text-ink outline-none'
@@ -106,14 +121,27 @@ export function PhotographerAdmin({
 }) {
   const [filter, setFilter] = useState<Filter>('pending')
   const [selectedId, setSelectedId] = useState<string | null>(photographers[0]?.id ?? null)
-  const visible = useMemo(
-    () => (filter === 'all' ? photographers : photographers.filter((lead) => lead.status === filter)),
-    [filter, photographers],
+  const [country, setCountry] = useState<'all' | Country>('all')
+  const inCountry = useMemo(
+    () => (country === 'all' ? photographers : photographers.filter((lead) => countryOf(lead) === country)),
+    [country, photographers],
   )
-  const selected = photographers.find((lead) => lead.id === selectedId) ?? visible[0] ?? null
+  const visible = useMemo(
+    () => (filter === 'all' ? inCountry : inCountry.filter((lead) => lead.status === filter)),
+    [filter, inCountry],
+  )
+  const selected = inCountry.find((lead) => lead.id === selectedId) ?? visible[0] ?? null
+  const countryOptions: { value: 'all' | Country; label: string; count: number }[] = [
+    { value: 'all', label: 'All', count: photographers.length },
+    ...countries
+      .map((name) => ({ value: name, label: name, count: photographers.filter((lead) => countryOf(lead) === name).length }))
+      .filter((item) => item.count > 0),
+  ]
+  const approvedCount = inCountry.filter((lead) => lead.status === 'approved').length
 
   function handleUpdated(next: PhotographerRecord) {
     onUpdated(next)
+    if (country !== 'all') setCountry(countryOf(next))
     if (isPhotographerStatus(next.status)) setFilter(next.status)
     setSelectedId(next.id)
   }
@@ -132,9 +160,29 @@ export function PhotographerAdmin({
         email notification for the form photographer-application. The reply address is the photographer. Approving or
         rejecting does not send another email.
       </p>
-      <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter applications">
+      <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter by country">
+        {countryOptions.map((item) => {
+          const active = country === item.value
+          return (
+            <button
+              key={item.value}
+              type="button"
+              aria-pressed={active}
+              className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${active ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
+              onClick={() => setCountry(item.value)}
+            >
+              {item.label}
+              <span className="ml-2 text-xs opacity-70">{item.count}</span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="mt-5 text-2xl" aria-live="polite">
+        {country === 'all' ? 'All countries' : country} — {approvedCount} approved / {inCountry.length} total
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filter applications">
         {filters.map((item) => {
-          const count = item.value === 'all' ? photographers.length : photographers.filter((lead) => lead.status === item.value).length
+          const count = item.value === 'all' ? inCountry.length : inCountry.filter((lead) => lead.status === item.value).length
           const active = filter === item.value
           return (
             <button
