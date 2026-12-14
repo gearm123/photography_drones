@@ -204,11 +204,15 @@ export function PhotographerAdmin({
               onClick={() => setFilter(item.value)}
             >
               {item.label}
-              <span className="ml-2 text-xs opacity-70">{count}</span>
+              <span className="ml-1 text-xs opacity-70">({count})</span>
             </button>
           )
         })}
       </div>
+      <p className="mt-6 text-xl font-semibold" aria-live="polite">
+        {country === 'all' ? 'All countries' : country} · {filters.find((item) => item.value === filter)?.label} —{' '}
+        {visible.length} {visible.length === 1 ? 'applicant' : 'applicants'}
+      </p>
       {duplicateNotice ? (
         <p role="alert" className="mt-5 text-sm text-clay">
           {duplicateNotice}
