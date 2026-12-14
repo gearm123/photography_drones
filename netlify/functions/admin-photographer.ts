@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions'
 import { readPhotographerBody } from '../../src/lib/leadRules.ts'
 import { submitPhotographerForm } from '../../src/lib/netlifyForm.ts'
+import { isSameApplicant } from '../../src/lib/photographerDuplicate.ts'
 import { mergePhotographerEdit } from '../../src/lib/photographerEdit.ts'
 import { mapPhotographer } from '../../src/lib/photographerRecord.ts'
 import { statusAfter } from '../../src/lib/photographerStatus.ts'
@@ -133,6 +134,23 @@ export default async function handler(req: Request): Promise<Response> {
 
     const next = statusAfter(action, currentStatus)
     if (!next) return json(409, { error: 'That status change is not available for this photographer.' })
+
+    if (action === 'approve') {
+      const approved = await db.sql<LeadRow>`
+        SELECT phone, line_id FROM photographer_leads WHERE status = 'approved' AND id <> ${id}
+      `
+      const applicant = { phone: current.phone, lineId: current.line_id }
+      const match = (Array.isArray(approved) ? approved : []).some((row) =>
+        isSameApplicant(applicant, { phone: row.phone, lineId: row.line_id }),
+      )
+      if (match) {
+        // Only a pending duplicate is removed; a rejected application stays as it is.
+        const removed = await db.sql<LeadRow>`
+          DELETE FROM photographer_leads WHERE id = ${id} AND status = 'pending' RETURNING id
+        `
+        return json(200, { duplicate: true, removedId: firstRow(removed) ? String(id) : null })
+      }
+    }
 
     const updated = await db.sql<LeadRow>`
       UPDATE photographer_leads

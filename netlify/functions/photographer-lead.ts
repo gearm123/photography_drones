@@ -1,5 +1,6 @@
 import type { Config } from '@netlify/functions'
 import { readPhotographerBody, type FieldErrors } from '../../src/lib/leadRules.ts'
+import { isSameApplicant } from '../../src/lib/photographerDuplicate.ts'
 import { submitPhotographerForm } from '../../src/lib/netlifyForm.ts'
 import { mapPhotographer } from '../../src/lib/photographerRecord.ts'
 import { checkSpam, database, errorText, json, readJson, saveFailed } from './leadHttp.ts'
@@ -19,6 +20,14 @@ export default async function handler(req: Request): Promise<Response> {
 
   try {
     const db = database()
+
+    const open = await db.sql<LeadRow>`
+      SELECT phone, line_id FROM photographer_leads WHERE status IN ('pending', 'approved')
+    `
+    // A repeat gets the normal success answer, with nothing saved and no notice sent.
+    if (asRows(open).some((row) => isSameApplicant(lead.value, { phone: row.phone, lineId: row.line_id }))) {
+      return json(200, { ok: true, status: 'pending' })
+    }
 
     const inserted = await db.sql<LeadRow>`
       INSERT INTO photographer_leads (

@@ -109,16 +109,21 @@ async function readError(response: Response) {
     error?: string
     fields?: FieldErrors
     photographer?: PhotographerRecord
+    duplicate?: boolean
+    removedId?: string | null
   }
 }
 
 export function PhotographerAdmin({
   photographers,
   onUpdated,
+  onRemoved,
 }: {
   photographers: PhotographerRecord[]
   onUpdated: (photographer: PhotographerRecord) => void
+  onRemoved: (id: string) => void
 }) {
+  const [duplicateNotice, setDuplicateNotice] = useState('')
   const [filter, setFilter] = useState<Filter>('pending')
   const [selectedId, setSelectedId] = useState<string | null>(photographers[0]?.id ?? null)
   const [country, setCountry] = useState<'all' | Country>('all')
@@ -139,7 +144,13 @@ export function PhotographerAdmin({
   ]
   const approvedCount = inCountry.filter((lead) => lead.status === 'approved').length
 
+  function handleDuplicate(removedId: string | null) {
+    setDuplicateNotice('This applicant has already been approved.')
+    if (removedId) onRemoved(removedId)
+  }
+
   function handleUpdated(next: PhotographerRecord) {
+    setDuplicateNotice('')
     onUpdated(next)
     if (country !== 'all') setCountry(countryOf(next))
     if (isPhotographerStatus(next.status)) setFilter(next.status)
@@ -198,6 +209,11 @@ export function PhotographerAdmin({
           )
         })}
       </div>
+      {duplicateNotice ? (
+        <p role="alert" className="mt-5 text-sm text-clay">
+          {duplicateNotice}
+        </p>
+      ) : null}
       {visible.length === 0 ? (
         <p className="mt-8 text-muted">
           {filter === 'all' ? 'No photographer applications yet.' : `No ${statusLabel(filter).toLowerCase()} applications.`}
@@ -213,7 +229,10 @@ export function PhotographerAdmin({
                     type="button"
                     className={`w-full rounded-2xl border px-4 py-3 text-left ${active ? 'border-ink bg-foam' : 'border-line bg-foam/60 hover:border-ink/30'}`}
                     aria-current={active ? 'true' : undefined}
-                    onClick={() => setSelectedId(lead.id)}
+                    onClick={() => {
+                      setDuplicateNotice('')
+                      setSelectedId(lead.id)
+                    }}
                   >
                     <span className="block font-medium">{lead.name || 'Unnamed photographer'}</span>
                     <span className="mt-1 block text-sm text-muted">{shown(lead.location)}</span>
@@ -225,7 +244,7 @@ export function PhotographerAdmin({
               )
             })}
           </ul>
-          {selected ? <PhotographerDetail key={selected.id} lead={selected} onUpdated={handleUpdated} /> : null}
+          {selected ? <PhotographerDetail key={selected.id} lead={selected} onUpdated={handleUpdated} onDuplicate={handleDuplicate} /> : null}
         </div>
       )}
     </section>
@@ -235,9 +254,11 @@ export function PhotographerAdmin({
 function PhotographerDetail({
   lead,
   onUpdated,
+  onDuplicate,
 }: {
   lead: PhotographerRecord
   onUpdated: (photographer: PhotographerRecord) => void
+  onDuplicate: (removedId: string | null) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState('')
@@ -265,6 +286,10 @@ function PhotographerDetail({
       if (!response.ok) {
         setServerFields(action === 'edit' && data.fields ? data.fields : {})
         setError(data.error || 'The photographer could not be updated.')
+        return
+      }
+      if (data.duplicate) {
+        onDuplicate(data.removedId ?? null)
         return
       }
       const photographer = data.photographer

@@ -154,6 +154,12 @@ export function AdminPage() {
     )
   }
 
+  function removePhotographer(id: string) {
+    setLeads((current) =>
+      current ? { ...current, photographers: current.photographers.filter((item) => item.id !== id) } : current,
+    )
+  }
+
   return (
     <div className="min-h-svh bg-paper text-ink">
       <header className="border-b border-line bg-paper/90">
@@ -181,7 +187,7 @@ export function AdminPage() {
         </p>
         {loading ? <p className="mt-10 text-muted">Loading leads…</p> : null}
         {!loading && !leads ? <LoginForm password={password} setPassword={setPassword} submitting={submitting} error={error} onSubmit={onLogin} /> : null}
-        {leads ? <LeadLists leads={leads} onUpdated={replacePhotographer} /> : null}
+        {leads ? <LeadLists leads={leads} onUpdated={replacePhotographer} onRemoved={removePhotographer} /> : null}
       </main>
     </div>
   )
@@ -235,13 +241,15 @@ function LoginForm({
 function LeadLists({
   leads,
   onUpdated,
+  onRemoved,
 }: {
   leads: LeadsResponse
   onUpdated: (photographer: PhotographerRecord) => void
+  onRemoved: (id: string) => void
 }) {
   return (
     <div className="mt-12 space-y-16">
-      <PhotographerAdmin photographers={leads.photographers} onUpdated={onUpdated} />
+      <PhotographerAdmin photographers={leads.photographers} onUpdated={onUpdated} onRemoved={onRemoved} />
       <section aria-labelledby="traveler-leads">
         <h2 id="traveler-leads" className="text-3xl">
           Earlier traveler requests
