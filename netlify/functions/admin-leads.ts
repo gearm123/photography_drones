@@ -57,7 +57,9 @@ export default async function handler(req: Request): Promise<Response> {
         created_at,
         line_id,
         utm_source,
-        utm_campaign
+        utm_campaign,
+        phone_normalized,
+        rating
       FROM photographer_leads
       ORDER BY created_at DESC
       LIMIT 500

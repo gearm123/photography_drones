@@ -3,6 +3,8 @@ export type PhotographerRecord = {
   name: string
   email: string
   phone: string
+  phoneNormalized: string
+  rating: string
   location: string
   equipment: string
   experience: string
@@ -52,6 +54,8 @@ export function mapPhotographer(row: LeadRow): PhotographerRecord {
     name: text(row.name),
     email: text(row.email),
     phone: text(row.phone),
+    phoneNormalized: text(row.phone_normalized),
+    rating: text(row.rating) || '3.0',
     location: text(row.location),
     equipment: text(row.equipment),
     experience: text(row.experience),

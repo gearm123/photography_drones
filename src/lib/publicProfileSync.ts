@@ -31,6 +31,7 @@ export async function syncPublicProfile(row: LeadRow): Promise<void> {
       hourly_rate_cents,
       currency,
       portfolio_urls,
+      rating,
       active,
       published_at,
       updated_at
@@ -44,6 +45,7 @@ export async function syncPublicProfile(row: LeadRow): Promise<void> {
       ${profile.hourlyRateCents},
       ${profile.currency},
       ${profile.portfolioUrls},
+      ${profile.rating},
       ${decision.active},
       ${decision.active ? new Date() : null},
       now()
@@ -56,6 +58,7 @@ export async function syncPublicProfile(row: LeadRow): Promise<void> {
       hourly_rate_cents = EXCLUDED.hourly_rate_cents,
       currency = EXCLUDED.currency,
       portfolio_urls = EXCLUDED.portfolio_urls,
+      rating = EXCLUDED.rating,
       active = EXCLUDED.active,
       published_at = CASE
         WHEN EXCLUDED.active THEN COALESCE(photographer_profiles.published_at, now())

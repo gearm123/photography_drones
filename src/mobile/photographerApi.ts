@@ -2,6 +2,10 @@ export type PublicPhotographer = {
   id: string
   name: string
   location: string
+  country: string | null
+  region: string | null
+  locationMissing: boolean
+  rating: number
   workingAreas: string
   specialties: string[]
   hourlyRateCents: number | null
@@ -9,9 +13,10 @@ export type PublicPhotographer = {
   portfolioUrls: string[]
 }
 
-export async function fetchPhotographers(baseUrl: string, specialty?: string): Promise<PublicPhotographer[]> {
+export async function fetchPhotographers(baseUrl: string, specialty?: string, region?: string): Promise<PublicPhotographer[]> {
   const url = new URL('/api/photographers', baseUrl)
   if (specialty) url.searchParams.set('specialty', specialty)
+  if (region) url.searchParams.set('region', region)
   const body = await readJson(url)
   if (!Array.isArray(body.photographers)) throw new Error('The photographer list was incomplete.')
   return body.photographers.map(readPhotographer)
@@ -44,6 +49,10 @@ function readPhotographer(value: unknown): PublicPhotographer {
     id: row.id,
     name: row.name,
     location: row.location,
+    country: typeof row.country === 'string' ? row.country : null,
+    region: typeof row.region === 'string' ? row.region : null,
+    locationMissing: row.locationMissing === true,
+    rating: typeof row.rating === 'number' ? row.rating : 3,
     workingAreas: typeof row.workingAreas === 'string' ? row.workingAreas : '',
     specialties: Array.isArray(row.specialties) ? row.specialties.filter((item): item is string => typeof item === 'string') : [],
     hourlyRateCents: typeof row.hourlyRateCents === 'number' ? row.hourlyRateCents : null,

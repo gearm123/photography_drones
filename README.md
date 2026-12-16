@@ -51,8 +51,15 @@ After the first deploy that includes `public/forms.html`:
 
 The iPhone and Android apps read approved photographers from two public GET endpoints. They do not use the admin cookie, and the responses leave out email, WhatsApp, equipment, experience, and availability.
 
-- `GET /api/photographers` — active profiles, newest published first. Optional `specialty` is `mobile`, `professional`, `drone`, or `hotels`. Optional `limit` is 1–100.
+- `GET /api/photographers` — active profiles, newest published first. Optional `specialty` is `mobile`, `professional`, `drone`, or `hotels`. Optional `limit` is 1–100. Optional `region` is a case-insensitive exact match and never matches `locationMissing` photographers.
 - `GET /api/photographers/:id` — one active profile. Unknown, pending, rejected, suspended, and deactivated photographers return 404.
+
+Every approved photographer with a name is listed, so `specialties` can be `[]`, `workingAreas` and `location` can be empty, and `hourlyRateCents` and `currency` can be `null`. Currencies are `ILS`, `USD`, `EUR`, `GBP`, and `THB`.
+
+- `country` — `Thailand`, `Israel`, or `null` for an unrecognized place.
+- `region` — derived from `location`. Chaweng, Lamai, Bophut, Maenam, and Choeng Mon are in `Koh Samui`; other places are their own region.
+- `locationMissing` — temporary launch rule: an approved photographer with no location and a +66 phone has `country` `Thailand`, `region` `null`, and `locationMissing` `true`. Without a location or a Thai phone they are not listed.
+- `rating` — 1.0 to 5.0, default 3.0, set in the admin edit form.
 
 `src/mobile/photographerApi.ts` is the fetch client for the React Native app. Run `npm run test:mobile-api` to call those endpoints the same way the app does. Admin routes such as `GET /api/admin/leads` still require the admin session.
 

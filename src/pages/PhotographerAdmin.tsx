@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { currencyOptions, serviceOptions, specializationOptions, validatePhotographer, type FieldErrors } from '../lib/leadRules.ts'
+import { currencyOptions, parseRating, serviceOptions, specializationOptions, validatePhotographer, type FieldErrors } from '../lib/leadRules.ts'
 import {
   availabilityOptions,
   choiceLabel,
@@ -479,6 +479,7 @@ function EditForm({
   const [currency, setCurrency] = useState(currencyOptions.some((option) => option.value === lead.currency) ? lead.currency : 'ILS')
   const validSpecialties = lead.specialties.filter((item) => serviceOptions.some((option) => option.value === item))
   const [specialties, setSpecialties] = useState<string[]>(validSpecialties)
+  const [rating, setRating] = useState(lead.rating)
   const [portfolio, setPortfolio] = useState(lead.portfolioUrls[0] ?? '')
   const [portfolio2, setPortfolio2] = useState(lead.portfolioUrls[1] ?? '')
   const [portfolio3, setPortfolio3] = useState(lead.portfolioUrls[2] ?? '')
@@ -518,13 +519,15 @@ function EditForm({
         hourlyRate: rateInput(lead.hourlyRateCents),
       },
     )
-    if (!result.ok) {
-      setFields(result.fields)
+    const ratingError = parseRating(rating) === null ? 'Enter a rating from 1.0 to 5.0.' : ''
+    if (!result.ok || ratingError) {
+      setFields({ ...(result.ok ? {} : result.fields), ...(ratingError ? { rating: ratingError } : {}) })
       return
     }
     setFields({})
     onSave({
       action: 'edit',
+      rating,
       name: result.value.name,
       email: result.value.email,
       phone: result.value.phone,
@@ -647,6 +650,9 @@ function EditForm({
               </option>
             ))}
           </select>
+        </EditorField>
+        <EditorField label="Rating (internal, 1.0 to 5.0)" error={fields.rating || serverFields.rating}>
+          <input className={fieldClass} type="number" min="1" max="5" step="0.1" value={rating} onChange={(event) => setRating(event.target.value)} />
         </EditorField>
       </div>
       <fieldset className="mt-4">

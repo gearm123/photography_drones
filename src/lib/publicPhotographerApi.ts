@@ -29,26 +29,31 @@ async function listPhotographers(db: QueryDatabase, url: URL): Promise<Response>
   const limit = readLimit(url.searchParams.get('limit'))
   if (limit === null) return publicJson(400, { error: 'Limit must be a whole number from 1 to 100.' })
 
+  const region = url.searchParams.get('region')?.trim().toLowerCase() ?? ''
+  // Region is derived from location, so filter after reading and apply the limit to the matches.
+  const rowLimit = region ? 10_000 : limit
+
   const rows = specialty
     ? await db.sql`
-        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active
+        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating
         FROM photographer_profiles
         WHERE active = true AND ${specialty} = ANY(specialties)
         ORDER BY published_at DESC NULLS LAST, photographer_id DESC
-        LIMIT ${limit}
+        LIMIT ${rowLimit}
       `
     : await db.sql`
-        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active
+        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating
         FROM photographer_profiles
         WHERE active = true
         ORDER BY published_at DESC NULLS LAST, photographer_id DESC
-        LIMIT ${limit}
+        LIMIT ${rowLimit}
       `
 
   const photographers = asRows(rows).flatMap((row) => {
     const photographer = toPublicPhotographer(row)
-    return photographer ? [photographer] : []
-  })
+    if (!photographer || (region && photographer.region?.toLowerCase() !== region)) return []
+    return [photographer]
+  }).slice(0, limit)
   return publicJson(200, { photographers })
 }
 
@@ -58,7 +63,7 @@ async function onePhotographer(db: QueryDatabase, rawId: string): Promise<Respon
   if (!Number.isSafeInteger(id) || id <= 0) return publicJson(404, { error: 'Photographer not found.' })
 
   const rows = await db.sql`
-    SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active
+    SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating
     FROM photographer_profiles
     WHERE photographer_id = ${id} AND active = true
     LIMIT 1

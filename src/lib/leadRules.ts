@@ -27,6 +27,7 @@ export const currencyOptions = [
   { value: 'USD', label: 'USD' },
   { value: 'EUR', label: 'EUR' },
   { value: 'GBP', label: 'GBP' },
+  { value: 'THB', label: 'THB' },
 ] as const
 
 export type Currency = (typeof currencyOptions)[number]['value']
@@ -130,6 +131,13 @@ function checkRate(value: string): { cents: number | null } {
 
 function isCurrency(value: string): value is Currency {
   return currencyOptions.some((option) => option.value === value)
+}
+
+/** Internal photographer rating, 1.0 to 5.0 with one decimal; null when invalid. */
+export function parseRating(value: string): number | null {
+  const raw = value.trim()
+  if (!/^[1-5](\.\d)?$/.test(raw) || Number(raw) > 5) return null
+  return Number(raw)
 }
 
 function checkSpecialties(values: string[]): { error?: string; value: ServiceTier[] } {

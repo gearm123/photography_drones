@@ -1,5 +1,5 @@
 import type { Config } from '@netlify/functions'
-import { readPhotographerBody } from '../../src/lib/leadRules.ts'
+import { parseRating, readPhotographerBody } from '../../src/lib/leadRules.ts'
 import { submitPhotographerForm } from '../../src/lib/netlifyForm.ts'
 import { isSameApplicant } from '../../src/lib/photographerDuplicate.ts'
 import { mergePhotographerEdit } from '../../src/lib/photographerEdit.ts'
@@ -30,7 +30,7 @@ async function findPhotographer(db: ReturnType<typeof database>, id: number): Pr
   const found = await db.sql<LeadRow>`
     SELECT id, name, email, phone, location, equipment, experience, availability, working_areas,
       hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
-        line_id, utm_source, utm_campaign
+        line_id, utm_source, utm_campaign, phone_normalized, rating
     FROM photographer_leads
     WHERE id = ${id}
     LIMIT 1
@@ -94,6 +94,10 @@ export default async function handler(req: Request): Promise<Response> {
     if (action === 'edit') {
       const lead = readPhotographerBody(mergePhotographerEdit(mapPhotographer(current), parsed.body))
       if (!lead.ok) return json(400, { error: 'Check the highlighted fields.', fields: lead.fields })
+      const rating = parseRating(String(parsed.body.rating ?? mapPhotographer(current).rating))
+      if (rating === null) {
+        return json(400, { error: 'Check the highlighted fields.', fields: { rating: 'Enter a rating from 1.0 to 5.0.' } })
+      }
 
       const clashes = await db.sql<LeadRow>`
         SELECT email, phone
@@ -121,11 +125,12 @@ export default async function handler(req: Request): Promise<Response> {
           specialties = ${lead.value.specialties.length > 0 ? lead.value.specialties : null},
           specialization = ${lead.value.specialization},
           portfolio_urls = ${lead.value.portfolioUrls.length > 0 ? lead.value.portfolioUrls : null},
-          portfolio_url = ${lead.value.portfolioUrl}
+          portfolio_url = ${lead.value.portfolioUrl},
+          rating = ${rating}
         WHERE id = ${id}
         RETURNING id, name, email, phone, location, equipment, experience, availability, working_areas,
           hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
-        line_id, utm_source, utm_campaign
+        line_id, utm_source, utm_campaign, phone_normalized, rating
       `
       const row = firstRow(updated)
       if (!row) return json(404, { error: 'Photographer not found.' })
@@ -158,7 +163,7 @@ export default async function handler(req: Request): Promise<Response> {
       WHERE id = ${id} AND status = ${currentStatus}
       RETURNING id, name, email, phone, location, equipment, experience, availability, working_areas,
         hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
-        line_id, utm_source, utm_campaign
+        line_id, utm_source, utm_campaign, phone_normalized, rating
     `
     const row = firstRow(updated)
     if (!row) return json(409, { error: 'That application changed. Refresh and try again.' })
