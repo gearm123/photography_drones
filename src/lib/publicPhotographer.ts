@@ -1,4 +1,5 @@
 import { currencyOptions, parseRating, serviceOptions, type Currency, type ServiceTier } from './leadRules.ts'
+import { serviceIds, type ServiceId } from './pricing.ts'
 import { launchRuleForMissingLocation, placeOf, type PublicPlace } from './publicPlace.ts'
 
 export type PublicPhotographer = PublicPlace & {
@@ -11,6 +12,7 @@ export type PublicPhotographer = PublicPlace & {
   currency: Currency | null
   portfolioUrls: string[]
   rating: number
+  services: ServiceId[]
 }
 
 const serviceValues = new Set<string>(serviceOptions.map((option) => option.value))
@@ -18,6 +20,12 @@ const currencies = new Set<string>(currencyOptions.map((option) => option.value)
 
 export function isServiceTier(value: string): value is ServiceTier {
   return serviceValues.has(value)
+}
+
+function servicesFor(equipment: string, specialties: string[]): ServiceId[] {
+  const camera = equipment === 'camera' || equipment === 'camera-drone' || specialties.includes('professional')
+  const drone = equipment === 'drone' || equipment === 'camera-drone' || specialties.includes('drone')
+  return ['phone', ...(camera ? ['camera' as const] : []), ...(drone ? ['drone' as const] : [])]
 }
 
 export function profileVisibility(lead: {
@@ -32,6 +40,7 @@ export function profileVisibility(lead: {
   status: string
   phoneNormalized?: string
   rating?: string
+  equipment?: string
 }): { publish: false } | { publish: true; active: boolean; profile: PublicPhotographer } {
   const kept = lead.status === 'approved' || lead.status === 'suspended' || lead.status === 'deactivated'
   if (!kept) return { publish: false }
@@ -57,6 +66,7 @@ export function profileVisibility(lead: {
       ...place,
       workingAreas,
       specialties,
+      services: servicesFor(lead.equipment ?? '', specialties),
       rating: parseRating(lead.rating ?? '') ?? 3,
       hourlyRateCents: currency ? hourlyRateCents : null,
       currency: hourlyRateCents ? currency : null,
@@ -83,6 +93,7 @@ export function toPublicPhotographer(row: Record<string, unknown>): PublicPhotog
     ...place,
     workingAreas,
     specialties,
+    services: serviceIds.filter((id) => id === 'phone' || list(row.services).includes(id)),
     rating: parseRating(text(row.rating)) ?? 3,
     hourlyRateCents: validCurrency ? cents : null,
     currency: cents ? validCurrency : null,

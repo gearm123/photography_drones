@@ -49,7 +49,7 @@ After the first deploy that includes `public/forms.html`:
 
 ## Mobile app API
 
-The iPhone and Android apps read approved photographers from two public GET endpoints. They do not use the admin cookie, and the responses leave out email, WhatsApp, equipment, experience, and availability.
+The iPhone and Android apps read approved photographers and prices from public GET endpoints. They do not use the admin cookie, and the responses leave out email, WhatsApp, equipment, experience, and availability.
 
 - `GET /api/photographers` — active profiles, newest published first. Optional `specialty` is `mobile`, `professional`, `drone`, or `hotels`. Optional `limit` is 1–100. Optional `region` is a case-insensitive exact match and never matches `locationMissing` photographers.
 - `GET /api/photographers/:id` — one active profile. Unknown, pending, rejected, suspended, and deactivated photographers return 404.
@@ -60,6 +60,9 @@ Every approved photographer with a name is listed, so `specialties` can be `[]`,
 - `region` — derived from `location`. Chaweng, Lamai, Bophut, Maenam, and Choeng Mon are in `Koh Samui`; other places are their own region.
 - `locationMissing` — temporary launch rule: an approved photographer with no location and a +66 phone has `country` `Thailand`, `region` `null`, and `locationMissing` `true`. Without a location or a Thai phone they are not listed.
 - `rating` — 1.0 to 5.0, default 3.0, set in the admin edit form.
+- `services` — Tripframe tiers in the order `phone`, `camera`, `drone`. `phone` is always there; `camera` and `drone` come from the applicant's equipment or specialties.
+
+`GET /api/pricing?country=Thailand` returns `currency`, `defaultHours`, `minHours`, `maxHours`, and `tiers` of `{ id, name, hourlyPrice }` for the customer. A missing or unknown `country` gets the fallback prices. Prices are set in `src/lib/pricing.ts`.
 
 `src/mobile/photographerApi.ts` is the fetch client for the React Native app. Run `npm run test:mobile-api` to call those endpoints the same way the app does. Admin routes such as `GET /api/admin/leads` still require the admin session.
 

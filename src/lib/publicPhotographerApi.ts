@@ -35,14 +35,14 @@ async function listPhotographers(db: QueryDatabase, url: URL): Promise<Response>
 
   const rows = specialty
     ? await db.sql`
-        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating
+        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services
         FROM photographer_profiles
         WHERE active = true AND ${specialty} = ANY(specialties)
         ORDER BY published_at DESC NULLS LAST, photographer_id DESC
         LIMIT ${rowLimit}
       `
     : await db.sql`
-        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating
+        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services
         FROM photographer_profiles
         WHERE active = true
         ORDER BY published_at DESC NULLS LAST, photographer_id DESC
@@ -63,7 +63,7 @@ async function onePhotographer(db: QueryDatabase, rawId: string): Promise<Respon
   if (!Number.isSafeInteger(id) || id <= 0) return publicJson(404, { error: 'Photographer not found.' })
 
   const rows = await db.sql`
-    SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating
+    SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services
     FROM photographer_profiles
     WHERE photographer_id = ${id} AND active = true
     LIMIT 1

@@ -6,6 +6,7 @@ export type PublicPhotographer = {
   region: string | null
   locationMissing: boolean
   rating: number
+  services: string[]
   workingAreas: string
   specialties: string[]
   hourlyRateCents: number | null
@@ -25,6 +26,22 @@ export async function fetchPhotographers(baseUrl: string, specialty?: string, re
 export async function fetchPhotographer(baseUrl: string, id: string): Promise<PublicPhotographer> {
   const body = await readJson(new URL(`/api/photographers/${encodeURIComponent(id)}`, baseUrl))
   return readPhotographer(body.photographer)
+}
+
+export type Pricing = {
+  currency: string
+  defaultHours: number
+  minHours: number
+  maxHours: number
+  tiers: { id: string; name: string; hourlyPrice: number }[]
+}
+
+export async function fetchPricing(baseUrl: string, country?: string): Promise<Pricing> {
+  const url = new URL('/api/pricing', baseUrl)
+  if (country) url.searchParams.set('country', country)
+  const body = (await readJson(url)) as Partial<Pricing>
+  if (typeof body.currency !== 'string' || !Array.isArray(body.tiers)) throw new Error('The price list was incomplete.')
+  return body as Pricing
 }
 
 async function readJson(url: URL): Promise<Record<string, unknown>> {
@@ -53,6 +70,7 @@ function readPhotographer(value: unknown): PublicPhotographer {
     region: typeof row.region === 'string' ? row.region : null,
     locationMissing: row.locationMissing === true,
     rating: typeof row.rating === 'number' ? row.rating : 3,
+    services: Array.isArray(row.services) ? row.services.filter((item): item is string => typeof item === 'string') : ['phone'],
     workingAreas: typeof row.workingAreas === 'string' ? row.workingAreas : '',
     specialties: Array.isArray(row.specialties) ? row.specialties.filter((item): item is string => typeof item === 'string') : [],
     hourlyRateCents: typeof row.hourlyRateCents === 'number' ? row.hourlyRateCents : null,
