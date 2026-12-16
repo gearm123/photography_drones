@@ -39,6 +39,11 @@
   to = "/privacy/"
   status = 301
 
+[[redirects]]
+  from = "/pay/*"
+  to = "/pay/index.html"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]

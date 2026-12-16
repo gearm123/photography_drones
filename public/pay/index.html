@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Your booking — Tripframe</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&family=Outfit:wght@400;500&display=swap" rel="stylesheet" />
+    <style>
+      body { margin: 0; background: #f4f1ea; color: #1a1814; font-family: Outfit, "Segoe UI", sans-serif; line-height: 1.6; }
+      main { max-width: 30rem; margin: 0 auto; padding: 2rem 1.25rem; }
+      .brand { font-family: Fraunces, Georgia, serif; font-size: 1.35rem; color: inherit; text-decoration: none; }
+      h1 { font-family: Fraunces, Georgia, serif; font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; font-size: 2.4rem; }
+      .card { background: #fffcf8; border: 1px solid #ddd4c6; border-radius: 1.4rem; padding: 1.5rem; }
+      dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.25rem; margin: 0; }
+      dt { color: #4f4a42; }
+      dd { margin: 0; text-align: end; font-weight: 500; }
+      button { width: 100%; min-height: 3rem; margin-top: 1.5rem; border: 0; border-radius: 999px; background: #14564f; color: #fffcf8; font: 500 1rem Outfit, "Segoe UI", sans-serif; cursor: pointer; }
+      button:disabled { opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="/">Tripframe</a>
+      <h1>Your booking</h1>
+      <p id="message" role="status">Loading…</p>
+      <div id="card" class="card" hidden>
+        <dl id="details"></dl>
+        <button id="pay" type="button" hidden>Simulate payment</button>
+      </div>
+    </main>
+    <script>
+      const id = location.pathname.split('/').filter(Boolean)[1] || ''
+      const query = '?token=' + encodeURIComponent(new URLSearchParams(location.search).get('token') || '')
+      const api = '/api/bookings/' + encodeURIComponent(id)
+      const byId = (name) => document.getElementById(name)
+      const services = { phone: 'Phone photography', camera: 'Camera photography', drone: 'Drone photography' }
+      const messages = {
+        awaiting_payment: 'Check the details, then pay to request this booking. This is a test payment; no money is taken.',
+        authorized: 'Payment authorized. We have your booking and will be in touch.',
+        confirmed: 'Your booking is confirmed.',
+        completed: 'This booking is completed.',
+        cancelled: 'This booking was cancelled.',
+        expired: 'This booking has expired.',
+      }
+
+      function show(booking) {
+        byId('message').textContent = messages[booking.status] || booking.status
+        byId('details').replaceChildren()
+        const lines = [
+          ['Photographer', booking.photographerName],
+          ['Service', services[booking.service] || booking.service],
+          ['Starts', new Date(booking.startAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }) + ' (Thailand time)'],
+          ['Hours', booking.hours],
+          ['Total', booking.total.toLocaleString('en') + ' ' + booking.currency],
+        ]
+        for (const [label, value] of lines) {
+          const term = document.createElement('dt')
+          const detail = document.createElement('dd')
+          term.textContent = label
+          detail.textContent = value
+          byId('details').append(term, detail)
+        }
+        byId('card').hidden = false
+        byId('pay').hidden = booking.status !== 'awaiting_payment'
+      }
+
+      async function request(url, options) {
+        const response = await fetch(url, options)
+        const body = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(body.error || 'Something went wrong. Please try again.')
+        return body
+      }
+
+      byId('pay').addEventListener('click', async () => {
+        byId('pay').disabled = true
+        try {
+          show(await request(api + '/mock-authorize' + query, { method: 'POST' }))
+        } catch (error) {
+          byId('message').textContent = error.message
+          byId('pay').disabled = false
+        }
+      })
+
+      request(api + query).then(show, (error) => {
+        byId('message').textContent = error.message
+      })
+    </script>
+  </body>
+</html>

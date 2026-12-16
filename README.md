@@ -66,6 +66,14 @@ Every approved photographer with a name is listed, so `specialties` can be `[]`,
 
 `src/mobile/photographerApi.ts` is the fetch client for the React Native app. Run `npm run test:mobile-api` to call those endpoints the same way the app does. Admin routes such as `GET /api/admin/leads` still require the admin session.
 
+## Bookings and payments
+
+- `POST /api/bookings` — body `{ photographerId, service, hours, startAt, meetingPoint, notes?, customerName, customerPhone, customerEmail? }`. `startAt` is ISO 8601 with a time zone, 1 hour to 7 days ahead. `hours` is a whole number within the pricing limits. Prices come from `src/lib/pricing.ts`, never from the request. Returns `{ bookingId, customerToken, checkoutUrl, total, currency }`; `checkoutUrl` is relative to the site origin.
+- `GET /api/bookings/:id?token=` — `{ status, total, currency, service, hours, startAt, photographerName }`. A wrong token returns 404.
+- `/pay/:id?token=` — booking summary page. The redirect that serves it is in `netlify.toml`, so it needs Netlify (or `netlify dev`).
+
+Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` defaults to `mock`, the only provider so far: **no money is taken**, and anyone with a booking link can press "Simulate payment". That marks the booking `authorized` and submits the `new-booking` Netlify Form. To get the email, add a notification for `new-booking` in the Netlify Forms settings.
+
 ## Deploy
 
 Push this folder to GitHub, then create a Netlify site from that repository. `netlify.toml` already sets the build command, publish directory, and Node 22.

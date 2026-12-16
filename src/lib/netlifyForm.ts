@@ -80,3 +80,56 @@ function clip(value: string, max: number): string {
   const text = value.trim()
   return text.length <= max ? text : text.slice(0, max)
 }
+
+export type BookingNotice = {
+  bookingId: string
+  customerName: string
+  phone: string
+  email: string
+  photographer: string
+  photographerId: string
+  region: string
+  service: string
+  hours: string
+  startAt: string
+  total: string
+  meetingPoint: string
+  notes: string
+}
+
+export async function submitBookingForm(
+  booking: BookingNotice,
+  origin: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const site = origin.trim().replace(/\/$/, '') || 'https://photography-invite.netlify.app'
+  const params = new URLSearchParams({
+    'form-name': 'new-booking',
+    'bot-field': '',
+    subject: `New Tripframe booking #${booking.bookingId}: ${clip(booking.customerName, 80)}`,
+    'booking-id': booking.bookingId,
+    name: booking.customerName,
+    phone: booking.phone,
+    email: booking.email,
+    photographer: booking.photographer,
+    'photographer-id': booking.photographerId,
+    region: booking.region,
+    service: booking.service,
+    hours: booking.hours,
+    'start-at': booking.startAt,
+    total: booking.total,
+    'meeting-point': booking.meetingPoint,
+    notes: booking.notes,
+  })
+
+  try {
+    const response = await fetch(`${site}/forms.html`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    })
+    if (!response.ok) return { ok: false, error: `Netlify Forms returned ${response.status}.` }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: 'Netlify Forms could not be reached.' }
+  }
+}
