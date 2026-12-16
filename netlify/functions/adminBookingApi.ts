@@ -42,7 +42,7 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
       return json(409, { error: `Cannot ${rule.value} a booking that is ${bookingStatusLabel(current).toLowerCase()}.` })
     }
 
-    const usesProvider = rule.value === 'confirm' || (rule.value === 'cancel' && current === 'authorized')
+    const usesProvider = rule.value === 'confirm' || rule.value === 'cancel'
     const provider = usesProvider ? paymentProvider() : null
     if (usesProvider && provider?.name !== booking.payment_provider) {
       return json(503, { error: 'The payment provider for this booking is not available.' })

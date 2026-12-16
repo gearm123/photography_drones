@@ -35,12 +35,17 @@
     </main>
     <script>
       const id = location.pathname.split('/').filter(Boolean)[1] || ''
-      const query = '?token=' + encodeURIComponent(new URLSearchParams(location.search).get('token') || '')
+      const params = new URLSearchParams(location.search)
+      // Set when Airwallex sends the customer back. The token is not put in that URL; it stays in this tab.
+      const returned = params.get('return')
+      const token = params.get('token') || sessionStorage.getItem('pay-' + id) || ''
+      const query = '?token=' + encodeURIComponent(token)
+      const appLink = 'tripframe://booking/' + encodeURIComponent(id)
       const api = '/api/bookings/' + encodeURIComponent(id)
       const byId = (name) => document.getElementById(name)
       const services = { phone: 'Phone photography', camera: 'Camera photography', drone: 'Drone photography' }
       const messages = {
-        awaiting_payment: 'Check the details, then pay to request this booking. This is a test payment; no money is taken.',
+        awaiting_payment: 'Check the details, then pay to request this booking.',
         authorized: 'Payment authorized. We have your booking and will be in touch.',
         confirmed: 'Your booking is confirmed.',
         completed: 'This booking is completed.',
@@ -66,7 +71,6 @@
           byId('details').append(term, detail)
         }
         byId('card').hidden = false
-        byId('pay').hidden = booking.status !== 'awaiting_payment'
       }
 
       async function request(url, options) {
@@ -76,17 +80,88 @@
         return body
       }
 
-      byId('pay').addEventListener('click', async () => {
-        byId('pay').disabled = true
-        try {
-          show(await request(api + '/mock-authorize' + query, { method: 'POST' }))
-        } catch (error) {
-          byId('message').textContent = error.message
-          byId('pay').disabled = false
-        }
-      })
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+          script.src = src
+          script.onload = resolve
+          script.onerror = () => reject(new Error('The payment page could not be loaded. Please try again.'))
+          document.head.append(script)
+        })
+      }
 
-      request(api + query).then(show, (error) => {
+      // Card details are entered on Airwallex's own page and never reach this site.
+      async function openAirwallex(checkout) {
+        await loadScript('https://static.airwallex.com/components/sdk/v1/index.js')
+        const { payments } = await window.AirwallexComponentsSDK.init({ env: checkout.env, enabledElements: ['payments'] })
+        sessionStorage.setItem('pay-' + id, token)
+        const back = location.origin + '/pay/' + encodeURIComponent(id) + '?return='
+        const country = { countryCode: checkout.countryCode }
+        payments.redirectToCheckout({
+          mode: 'payment',
+          intent_id: checkout.intentId,
+          client_secret: checkout.clientSecret,
+          currency: checkout.currency,
+          country_code: checkout.countryCode,
+          // Hold the money now; it is captured when the booking is confirmed.
+          autoCapture: false,
+          methods: ['card', 'applepay', 'googlepay'],
+          applePayRequestOptions: country,
+          googlePayRequestOptions: country,
+          successUrl: back + 'success',
+          failUrl: back + 'failed',
+          cancelUrl: back + 'failed',
+        })
+      }
+
+      function payButton(label, action) {
+        const button = byId('pay')
+        button.textContent = label
+        button.hidden = false
+        button.disabled = false
+        button.onclick = async () => {
+          button.disabled = true
+          try {
+            await action()
+          } catch (error) {
+            byId('message').textContent = error.message
+            button.disabled = false
+          }
+        }
+      }
+
+      async function start() {
+        if (returned) {
+          // Back to the app. The link stays for browsers that block the automatic jump.
+          const link = document.createElement('a')
+          link.href = appLink
+          link.textContent = 'Return to the Tripframe app'
+          document.querySelector('main').append(link)
+          location.replace(appLink)
+        }
+        const booking = await request(api + query)
+        show(booking)
+        if (booking.status !== 'awaiting_payment') return
+        const checkout = await request(api + '/checkout' + query)
+        if (checkout.provider === 'mock') {
+          byId('message').textContent += ' This is a test payment; no money is taken.'
+          payButton('Simulate payment', async () => {
+            show(await request(api + '/mock-authorize' + query, { method: 'POST' }))
+            byId('pay').hidden = true
+          })
+          return
+        }
+        payButton(returned ? 'Try payment again' : 'Pay securely', () => openAirwallex(checkout))
+        if (returned === 'success') {
+          // The webhook may arrive a moment after the customer does.
+          byId('message').textContent = 'Thank you. We are checking your payment.'
+          byId('pay').hidden = true
+        } else if (!returned) {
+          byId('pay').click()
+        }
+      }
+
+      start().catch((error) => {
         byId('message').textContent = error.message
       })
     </script>

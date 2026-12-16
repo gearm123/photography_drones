@@ -1,3 +1,5 @@
+import { airwallexProvider } from './airwallex.ts'
+
 export type Booking = {
   id: string
   customerToken: string
@@ -22,8 +24,9 @@ const mock: PaymentProvider = {
   async cancel() {},
 }
 
-/** The provider named by PAYMENT_PROVIDER (default "mock"), or null when it is not implemented. */
+/** The provider named by PAYMENT_PROVIDER (default "mock"), or null when it is unknown or not configured. */
 export function paymentProvider(): PaymentProvider | null {
   const name = process.env.PAYMENT_PROVIDER?.trim() || 'mock'
+  if (name === 'airwallex') return airwallexProvider()
   return name === 'mock' ? mock : null
 }

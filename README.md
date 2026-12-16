@@ -72,7 +72,24 @@ Every approved photographer with a name is listed, so `specialties` can be `[]`,
 - `GET /api/bookings/:id?token=` — `{ status, total, currency, service, hours, startAt, photographerName }`. A wrong token returns 404.
 - `/pay/:id?token=` — booking summary page. The redirect that serves it is in `netlify.toml`, so it needs Netlify (or `netlify dev`).
 
-Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` defaults to `mock`, the only provider so far: **no money is taken**, and anyone with a booking link can press "Simulate payment". That marks the booking `authorized` and submits the `new-booking` Netlify Form. To get the email, add a notification for `new-booking` in the Netlify Forms settings.
+Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` is `mock` (default) or `airwallex`. A booking that becomes `authorized` submits the `new-booking` Netlify Form. To get the email, add a notification for `new-booking` in the Netlify Forms settings.
+
+**mock**: **no money is taken**, and anyone with a booking link can press "Simulate payment".
+
+**airwallex**: `/pay` sends the customer to Airwallex's hosted payment page, which holds the amount (card, Apple Pay, Google Pay). Confirming in `/admin` captures it; cancelling releases it. Set these on the Netlify site, then redeploy:
+
+- `PAYMENT_PROVIDER=airwallex`
+- `AIRWALLEX_ENV` — `demo` (api-demo.airwallex.com) or `prod` (api.airwallex.com)
+- `AIRWALLEX_CLIENT_ID` and `AIRWALLEX_API_KEY`
+- `AIRWALLEX_WEBHOOK_SECRET` — shown when you register the webhook
+
+In the Airwallex dashboard:
+
+- Register the webhook URL `https://photography-invite.netlify.app/api/airwallex-webhook` for `payment_intent.requires_capture` and `payment_intent.cancelled`.
+- Give the API key read and write access to Payment Acceptance.
+- Enable cards, Apple Pay and Google Pay, with THB among the accepted currencies.
+
+Card holds typically expire after about 5 days, so confirm or cancel a booking before then; an expired hold cancels the booking. Airwallex accepts only HTTPS return addresses, so it returns to `/pay`, which opens `tripframe://booking/<id>`.
 
 ## Deploy
 

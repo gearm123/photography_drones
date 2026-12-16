@@ -3,6 +3,7 @@ import { submitBookingForm, type BookingNotice } from '../../src/lib/netlifyForm
 import { publicPricing, serviceTierNames } from '../../src/lib/pricing.ts'
 import { toPublicPhotographer } from '../../src/lib/publicPhotographer.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
+import { airwallexCheckout } from './airwallex.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paymentProvider } from './paymentProvider.ts'
 
@@ -113,22 +114,51 @@ export async function mockAuthorize(req: Request, db: QueryDatabase, origin: str
     const booking = await findBooking(req, db, 1)
     if (!booking || booking.payment_provider !== 'mock') return notFound()
 
-    // The status condition makes a repeated click change nothing and send no second email.
-    const updated = await db.sql`
-      UPDATE bookings SET status = 'authorized', updated_at = now()
-      WHERE id = ${Number(booking.id)} AND status = 'awaiting_payment'
-      RETURNING id
-    `
-    if (rows(updated).length === 0) {
-      if (booking.status === 'authorized') return json(200, summary(booking))
-      return json(409, { error: 'This booking can no longer be paid.' })
-    }
-
-    const notice = await submitBookingForm(toNotice(booking), origin)
-    if (!notice.ok) console.error(`booking form notice failed: ${notice.error}`)
-    return json(200, summary({ ...booking, status: 'authorized' }))
+    const status = await authorizeBooking(booking, db, origin)
+    if (status !== 'authorized') return json(409, { error: 'This booking can no longer be paid.' })
+    return json(200, summary({ ...booking, status }))
   } catch (error) {
     return saveFailed('booking payment', error)
+  }
+}
+
+/**
+ * Moves a booking from awaiting_payment to authorized and sends the email notice.
+ * The status condition makes a repeat change nothing and send nothing. Returns the status now stored.
+ */
+export async function authorizeBooking(booking: Row, db: QueryDatabase, origin: string): Promise<string> {
+  const updated = await db.sql`
+    UPDATE bookings SET status = 'authorized', updated_at = now()
+    WHERE id = ${Number(booking.id)} AND status = 'awaiting_payment'
+    RETURNING id
+  `
+  if (rows(updated).length === 0) {
+    const current = await db.sql`SELECT status FROM bookings WHERE id = ${Number(booking.id)}`
+    return String(rows(current)[0]?.status)
+  }
+  const notice = await submitBookingForm(toNotice({ ...booking, status: 'authorized' }), origin)
+  if (!notice.ok) console.error(`booking form notice failed: ${notice.error}`)
+  return 'authorized'
+}
+
+/** How the payment page should take this booking's payment. */
+export async function readCheckout(req: Request, db: QueryDatabase): Promise<Response> {
+  try {
+    const booking = await findBooking(req, db, 1)
+    if (!booking) return notFound()
+    if (booking.status !== 'awaiting_payment') return json(409, { error: 'This booking can no longer be paid.' })
+    if (booking.payment_provider === 'mock') return json(200, { provider: 'mock' })
+    const checkout = booking.payment_id ? await airwallexCheckout(String(booking.payment_id)) : null
+    if (!checkout) return unavailable()
+    return json(200, {
+      provider: 'airwallex',
+      ...checkout,
+      currency: String(booking.currency),
+      countryCode: booking.country === 'Israel' ? 'IL' : 'TH',
+    })
+  } catch (error) {
+    console.error(`booking checkout failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+    return unavailable()
   }
 }
 
