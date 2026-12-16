@@ -1,0 +1,107 @@
+import { actionAllowed, bookingActions, bookingStatuses, bookingStatusLabel, type AdminBooking } from '../../src/lib/bookingStatus.ts'
+import { bestEffortPhone } from '../../src/lib/leadRules.ts'
+import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
+import { json, readJson, saveFailed } from './leadHttp.ts'
+import { paymentProvider } from './paymentProvider.ts'
+
+type Row = Record<string, unknown>
+
+export async function listBookings(req: Request, db: QueryDatabase): Promise<Response> {
+  const status = new URL(req.url).searchParams.get('status') ?? ''
+  if (status && !bookingStatuses.some((item) => item.value === status)) return json(400, { error: 'Unknown booking status.' })
+
+  try {
+    const found = await db.sql`
+      SELECT b.*, p.name AS photographer_name, p.phone AS photographer_phone, p.phone_normalized AS photographer_phone_normalized
+      FROM bookings b
+      JOIN photographer_leads p ON p.id = b.photographer_id
+      WHERE ${status} = '' OR b.status = ${status}
+      ORDER BY b.created_at DESC, b.id DESC
+      LIMIT 500
+    `
+    return json(200, { bookings: rows(found).map(toAdminBooking) })
+  } catch (error) {
+    return saveFailed('admin bookings', error)
+  }
+}
+
+export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const rule = bookingActions.find((item) => item.value === parsed.body.action)
+  if (!rule) return json(400, { error: 'Choose confirm, cancel, or complete.' })
+
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Booking not found.' })
+
+  try {
+    const booking = rows(await db.sql`SELECT * FROM bookings WHERE id = ${Number(id)} LIMIT 1`)[0]
+    if (!booking) return json(404, { error: 'Booking not found.' })
+    const current = String(booking.status)
+    if (!actionAllowed(rule.value, current)) {
+      return json(409, { error: `Cannot ${rule.value} a booking that is ${bookingStatusLabel(current).toLowerCase()}.` })
+    }
+
+    const usesProvider = rule.value === 'confirm' || (rule.value === 'cancel' && current === 'authorized')
+    const provider = usesProvider ? paymentProvider() : null
+    if (usesProvider && provider?.name !== booking.payment_provider) {
+      return json(503, { error: 'The payment provider for this booking is not available.' })
+    }
+
+    // Change the status first, so two clicks cannot both capture or cancel the payment.
+    const claimed = await db.sql`
+      UPDATE bookings SET status = ${rule.to}, updated_at = now()
+      WHERE id = ${Number(id)} AND status = ${current}
+      RETURNING id
+    `
+    if (rows(claimed).length === 0) return json(409, { error: 'That booking changed. Refresh and try again.' })
+
+    if (provider) {
+      const payment = {
+        id,
+        customerToken: String(booking.customer_token),
+        totalAmount: Number(booking.total_amount),
+        currency: String(booking.currency),
+        paymentId: booking.payment_id == null ? null : String(booking.payment_id),
+      }
+      try {
+        await (rule.value === 'confirm' ? provider.capture(payment) : provider.cancel(payment))
+      } catch (error) {
+        console.error(`booking ${rule.value} payment failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+        await db.sql`UPDATE bookings SET status = ${current}, updated_at = now() WHERE id = ${Number(id)}`
+        return json(502, { error: 'The payment provider refused. The booking was not changed.' })
+      }
+    }
+    return json(200, { ok: true, status: rule.to })
+  } catch (error) {
+    return saveFailed('booking action', error)
+  }
+}
+
+function toAdminBooking(row: Row): AdminBooking {
+  const text = (value: unknown) => (value == null ? '' : String(value))
+  const when = (value: unknown) => new Date(value as string | Date).toISOString()
+  // wa.me wants the international number as digits only.
+  const whatsapp = (phone: string) => (bestEffortPhone(phone) ?? phone).replace(/\D/g, '')
+  return {
+    id: text(row.id),
+    createdAt: when(row.created_at),
+    status: text(row.status),
+    customerName: text(row.customer_name),
+    customerPhone: text(row.customer_phone),
+    customerWhatsapp: whatsapp(text(row.customer_phone)),
+    photographerName: text(row.photographer_name),
+    photographerWhatsapp: whatsapp(text(row.photographer_phone_normalized) || text(row.photographer_phone)),
+    service: text(row.service),
+    hours: Number(row.hours),
+    total: Number(row.total_amount),
+    currency: text(row.currency),
+    startAt: when(row.start_at),
+    meetingPoint: text(row.meeting_point),
+    notes: text(row.notes),
+  }
+}
+
+function rows(value: unknown): Row[] {
+  return Array.isArray(value) ? (value as Row[]) : []
+}

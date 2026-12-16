@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { serviceOptions } from '../lib/leadRules.ts'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
+import { BookingAdmin } from './BookingAdmin.tsx'
 import { PhotographerAdmin } from './PhotographerAdmin.tsx'
 
 type TravelerLead = {
@@ -247,31 +248,60 @@ function LeadLists({
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
-  return (
-    <div className="mt-12 space-y-16">
-      <PhotographerAdmin photographers={leads.photographers} onUpdated={onUpdated} onRemoved={onRemoved} />
-      <section aria-labelledby="traveler-leads">
-        <h2 id="traveler-leads" className="text-3xl">
-          Earlier traveler requests
-        </h2>
-        <p className="mt-2 text-sm text-muted">
-          {leads.travelers.length} saved. New traveler requests are no longer collected on this website.
-        </p>
-        <LeadTable
-          empty="No traveler leads yet."
-          headers={['Name', 'Email', 'Destination', 'Service', 'Submitted']}
-          rows={leads.travelers.map((lead) => [
-            lead.name,
-            <a key="email" href={`mailto:${lead.email}`} className="underline decoration-line underline-offset-4">
-              {lead.email}
-            </a>,
-            lead.destination,
-            labelFor(lead.serviceTier, serviceOptions),
-            formatWhen(lead.createdAt),
-          ])}
-        />
-      </section>
+  const [tab, setTab] = useState<'photographers' | 'bookings'>('photographers')
+  const tabs = (
+    <div className="mt-10 flex gap-2" role="group" aria-label="Admin sections">
+      {(['photographers', 'bookings'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={tab === value}
+          className={`inline-flex min-h-11 items-center rounded-full px-5 text-sm font-medium capitalize ${tab === value ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
+          onClick={() => setTab(value)}
+        >
+          {value}
+        </button>
+      ))}
     </div>
+  )
+  if (tab === 'bookings') {
+    return (
+      <>
+        {tabs}
+        <div className="mt-12">
+          <BookingAdmin />
+        </div>
+      </>
+    )
+  }
+  return (
+    <>
+      {tabs}
+      <div className="mt-12 space-y-16">
+        <PhotographerAdmin photographers={leads.photographers} onUpdated={onUpdated} onRemoved={onRemoved} />
+        <section aria-labelledby="traveler-leads">
+          <h2 id="traveler-leads" className="text-3xl">
+            Earlier traveler requests
+          </h2>
+          <p className="mt-2 text-sm text-muted">
+            {leads.travelers.length} saved. New traveler requests are no longer collected on this website.
+          </p>
+          <LeadTable
+            empty="No traveler leads yet."
+            headers={['Name', 'Email', 'Destination', 'Service', 'Submitted']}
+            rows={leads.travelers.map((lead) => [
+              lead.name,
+              <a key="email" href={`mailto:${lead.email}`} className="underline decoration-line underline-offset-4">
+                {lead.email}
+              </a>,
+              lead.destination,
+              labelFor(lead.serviceTier, serviceOptions),
+              formatWhen(lead.createdAt),
+            ])}
+          />
+        </section>
+      </div>
+    </>
   )
 }
 
