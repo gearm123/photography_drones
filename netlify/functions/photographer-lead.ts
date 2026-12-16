@@ -15,7 +15,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (spam.action === 'discard') return json(200, { ok: true })
   if (spam.action === 'reject') return spam.response
 
-  const lead = readPhotographerBody(parsed.body)
+  const lead = readPhotographerBody(parsed.body, true)
   if (!lead.ok) return json(400, { error: 'Check the highlighted fields.', fields: lead.fields })
 
   try {

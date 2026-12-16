@@ -1,3 +1,5 @@
+import { isWorkPlace } from './photographerChoices.ts'
+
 export const serviceOptions = [
   { value: 'mobile', label: 'Mobile Photography' },
   { value: 'professional', label: 'Professional Photography' },
@@ -252,6 +254,7 @@ export function validatePhotographer(
     utmCampaign?: string
   },
   legacy: PhotographerLegacy = {},
+  requireLocation = false,
 ): { ok: true; value: PhotographerLead } | { ok: false; fields: FieldErrors } {
   const fields: FieldErrors = {}
   const name = checkLooseName(input.name)
@@ -274,6 +277,7 @@ export function validatePhotographer(
 
   if (name.error) fields.name = name.error
   if (phone.error) fields.phone = phone.error
+  if (requireLocation && !isWorkPlace(location.value)) fields.location = 'Choose a place in Thailand or Israel.'
   if (specialties.error) fields.specialties = specialties.error
 
   if (Object.keys(fields).length > 0) {
@@ -327,7 +331,7 @@ function asStringList(value: unknown): string[] {
   return []
 }
 
-export function readPhotographerBody(body: unknown) {
+export function readPhotographerBody(body: unknown, requireLocation = false) {
   const record = isRecord(body) ? body : {}
   const portfolios = Array.isArray(record.portfolios)
     ? asStringList(record.portfolios)
@@ -352,5 +356,5 @@ export function readPhotographerBody(body: unknown) {
     lineId: asString(record.lineId),
     utmSource: asString(record.utmSource),
     utmCampaign: asString(record.utmCampaign),
-  })
+  }, {}, requireLocation)
 }

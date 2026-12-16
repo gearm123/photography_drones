@@ -242,7 +242,7 @@ function PhotographerForm() {
       portfolios: [portfolio],
       lineId,
       ...readUtm(),
-    })
+    }, {}, true)
     if (!result.ok) {
       lead.setFieldErrors(result.fields)
       lead.setFormError('Check the highlighted fields.')
@@ -395,6 +395,29 @@ function PhotographerForm() {
               aria-describedby={lead.fieldErrors.lineId ? `${formId}-line-error` : undefined}
             />
           </Field>
+          <Field id={`${formId}-location`} label={`${t.leads.location} *`} error={show(lead.fieldErrors.location)} errorClassName={errorTone}>
+            <select
+              id={`${formId}-location`}
+              name="location"
+              value={location}
+              onChange={(event) => setLocation(event.target.value)}
+              className={controlClass(Boolean(lead.fieldErrors.location))}
+              aria-invalid={Boolean(lead.fieldErrors.location)}
+              aria-describedby={lead.fieldErrors.location ? `${formId}-location-error` : undefined}
+              required
+            >
+              <option value="">{t.leads.chooseCity}</option>
+              {placeGroups.map((group) => (
+                <optgroup key={group.country} label={t.leads.countries[group.country]}>
+                  {group.places.map((place) => (
+                    <option key={place} value={place}>
+                      {cityName(place)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
           <button
             type="submit"
             className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-foam px-6 text-base font-medium text-ink hover:bg-sand disabled:opacity-60 sm:w-auto"
@@ -412,30 +435,8 @@ function PhotographerForm() {
               id={`${formId}-work`}
               title={t.leads.workTitle}
               hint={t.leads.workHint}
-              hasError={hasError('location', 'equipment', 'specialties', 'experience')}
+              hasError={hasError('equipment', 'specialties', 'experience')}
             >
-              <Field id={`${formId}-location`} label={t.leads.location} error={show(lead.fieldErrors.location)} errorClassName={errorTone}>
-                <select
-                  id={`${formId}-location`}
-                  name="location"
-                  value={location}
-                  onChange={(event) => setLocation(event.target.value)}
-                  className={controlClass(Boolean(lead.fieldErrors.location))}
-                  aria-invalid={Boolean(lead.fieldErrors.location)}
-                  aria-describedby={lead.fieldErrors.location ? `${formId}-location-error` : undefined}
-                >
-                  <option value="">{t.leads.chooseCity}</option>
-                  {placeGroups.map((group) => (
-                    <optgroup key={group.country} label={t.leads.countries[group.country]}>
-                      {group.places.map((place) => (
-                        <option key={place} value={place}>
-                          {cityName(place)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </Field>
               <Field id={`${formId}-equipment`} label={t.leads.equipment} error={show(lead.fieldErrors.equipment)} errorClassName={errorTone}>
                 <select id={`${formId}-equipment`} name="equipment" value={equipment} onChange={(event) => setEquipment(event.target.value)} className={controlClass(Boolean(lead.fieldErrors.equipment))} aria-invalid={Boolean(lead.fieldErrors.equipment)} aria-describedby={lead.fieldErrors.equipment ? `${formId}-equipment-error` : undefined}>
                   <option value="">{t.leads.skip}</option>
