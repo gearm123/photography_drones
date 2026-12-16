@@ -1,4 +1,6 @@
 export const bookingStatuses = [
+  { value: 'requested', label: 'Requested' },
+  { value: 'payment_pending', label: 'Payment pending' },
   { value: 'awaiting_payment', label: 'Awaiting payment' },
   { value: 'authorized', label: 'Authorized' },
   { value: 'confirmed', label: 'Confirmed' },
@@ -10,8 +12,11 @@ export const bookingStatuses = [
 export type BookingStatus = (typeof bookingStatuses)[number]['value']
 
 export const bookingActions = [
+  { value: 'send_link', label: 'Send payment link', from: ['requested'], to: 'payment_pending' },
+  { value: 'replace_link', label: 'Replace link', from: ['payment_pending'], to: 'payment_pending' },
+  { value: 'mark_paid', label: 'Mark as paid', from: ['payment_pending'], to: 'confirmed' },
   { value: 'confirm', label: 'Confirm', from: ['authorized'], to: 'confirmed' },
-  { value: 'cancel', label: 'Cancel', from: ['awaiting_payment', 'authorized'], to: 'cancelled' },
+  { value: 'cancel', label: 'Cancel', from: ['requested', 'payment_pending', 'awaiting_payment', 'authorized', 'confirmed'], to: 'cancelled' },
   { value: 'complete', label: 'Complete', from: ['confirmed'], to: 'completed' },
 ] as const satisfies readonly { value: string; label: string; from: readonly BookingStatus[]; to: BookingStatus }[]
 
@@ -27,6 +32,9 @@ export function bookingStatusLabel(value: string): string {
 
 export type AdminBooking = {
   id: string
+  reference: string
+  paymentLink: string
+  paidAt: string
   createdAt: string
   status: string
   customerName: string

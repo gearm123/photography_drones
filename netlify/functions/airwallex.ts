@@ -57,6 +57,7 @@ export function airwallexProvider(): PaymentProvider | null {
   if (!settings) return null
   return {
     name: 'airwallex',
+    initialStatus: 'awaiting_payment',
     async createPayment(booking) {
       const intent = await call(settings, 'create', {
         request_id: randomUUID(),

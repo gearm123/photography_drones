@@ -83,6 +83,8 @@ function clip(value: string, max: number): string {
 
 export type BookingNotice = {
   bookingId: string
+  reference: string
+  customerWhatsapp: string
   customerName: string
   phone: string
   email: string
@@ -105,8 +107,10 @@ export async function submitBookingForm(
   const params = new URLSearchParams({
     'form-name': 'new-booking',
     'bot-field': '',
-    subject: `New Tripframe booking #${booking.bookingId}: ${clip(booking.customerName, 80)}`,
+    subject: `New Tripframe booking ${booking.reference}: ${clip(booking.customerName, 80)}`,
     'booking-id': booking.bookingId,
+    reference: booking.reference,
+    'customer-whatsapp': booking.customerWhatsapp,
     name: booking.customerName,
     phone: booking.phone,
     email: booking.email,

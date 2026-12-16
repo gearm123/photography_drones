@@ -3,7 +3,8 @@ import { createBooking } from './bookingApi.ts'
 import { database } from './leadHttp.ts'
 
 export default function handler(req: Request): Promise<Response> {
-  return createBooking(req, database())
+  const origin = process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://photography-invite.netlify.app'
+  return createBooking(req, database(), origin)
 }
 
 export const config: Config = {

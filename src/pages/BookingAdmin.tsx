@@ -33,6 +33,8 @@ export function BookingAdmin() {
   const [filter, setFilter] = useState<Filter>('all')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [links, setLinks] = useState<Record<string, string>>({})
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -48,17 +50,20 @@ export function BookingAdmin() {
   }, [load])
 
   async function act(booking: AdminBooking, action: BookingAction) {
-    if (action === 'cancel' && !window.confirm(`Cancel the booking for ${booking.customerName}?`)) return
+    const refund = booking.status === 'confirmed' ? ' This does not refund the payment.' : ''
+    if (action === 'cancel' && !window.confirm(`Cancel booking ${booking.reference} for ${booking.customerName}?${refund}`)) return
     setBusy(`${booking.id}:${action}`)
     setError('')
+    setFailed(null)
     try {
       await request(`/api/admin/bookings/${booking.id}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, paymentLink: links[booking.id] }),
       })
+      setLinks((current) => ({ ...current, [booking.id]: '' }))
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'The booking could not be updated.')
+      setFailed({ id: booking.id, message: problem instanceof Error ? problem.message : 'The booking could not be updated.' })
     }
     // Reload either way: a refused action usually means the status has changed.
     await load()
@@ -91,6 +96,11 @@ export function BookingAdmin() {
           )
         })}
       </div>
+      {failed && !visible.some((booking) => booking.id === failed.id) ? (
+        <p role="alert" className="mt-5 text-sm text-clay">
+          {failed.message}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-5 text-sm text-clay">
           {error}
@@ -105,7 +115,10 @@ export function BookingAdmin() {
           {visible.map((booking) => (
             <li key={booking.id} className="rounded-[1.4rem] border border-line bg-foam p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <h3 className="text-2xl">{booking.customerName}</h3>
+                <div>
+                  <h3 className="text-2xl">{booking.customerName}</h3>
+                  <p className="mt-1 text-sm text-muted">{booking.reference}</p>
+                </div>
                 <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium tracking-[0.14em] uppercase">
                   {bookingStatusLabel(booking.status)}
                 </span>
@@ -127,7 +140,32 @@ export function BookingAdmin() {
                 <Item label="Meeting point">{booking.meetingPoint}</Item>
                 <Item label="Notes">{booking.notes || 'None'}</Item>
                 <Item label="Created">{formatWhen(booking.createdAt)}</Item>
+                {booking.paymentLink ? (
+                  <Item label="Payment link">
+                    <a href={booking.paymentLink} className="break-all underline decoration-line underline-offset-4" target="_blank" rel="noreferrer">
+                      {booking.paymentLink}
+                    </a>
+                  </Item>
+                ) : null}
+                {booking.paidAt ? <Item label="Paid">{formatWhen(booking.paidAt)}</Item> : null}
               </dl>
+              {actionAllowed('send_link', booking.status) || actionAllowed('replace_link', booking.status) ? (
+                <label className="mt-5 block text-sm font-medium">
+                  {booking.paymentLink ? 'New payment link' : 'Payment link'}
+                  <input
+                    type="url"
+                    placeholder="https://"
+                    className="mt-2 w-full rounded-2xl border border-line bg-paper px-4 py-3 text-base text-ink outline-none"
+                    value={links[booking.id] ?? ''}
+                    onChange={(event) => setLinks((current) => ({ ...current, [booking.id]: event.target.value }))}
+                  />
+                </label>
+              ) : null}
+              {failed?.id === booking.id ? (
+                <p role="alert" className="mt-3 text-sm text-clay">
+                  {failed.message}
+                </p>
+              ) : null}
               <div className="mt-5 flex flex-wrap gap-2">
                 {bookingActions
                   .filter((action) => actionAllowed(action.value, booking.status))

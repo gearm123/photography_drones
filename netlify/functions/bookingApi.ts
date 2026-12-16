@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { submitBookingForm, type BookingNotice } from '../../src/lib/netlifyForm.ts'
+import { bestEffortPhone } from '../../src/lib/leadRules.ts'
+import { paymentProviderName } from '../../src/lib/paymentLinks.ts'
 import { publicPricing, serviceTierNames } from '../../src/lib/pricing.ts'
 import { toPublicPhotographer } from '../../src/lib/publicPhotographer.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
@@ -14,7 +16,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const unavailable = () => json(503, { error: 'Payments are unavailable right now.' })
 const notFound = () => json(404, { error: 'Booking not found.' })
 
-export async function createBooking(req: Request, db: QueryDatabase): Promise<Response> {
+export async function createBooking(req: Request, db: QueryDatabase, origin: string): Promise<Response> {
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
   const provider = paymentProvider()
@@ -75,16 +77,17 @@ export async function createBooking(req: Request, db: QueryDatabase): Promise<Re
     const inserted = await db.sql`
       INSERT INTO bookings (
         customer_name, customer_phone, customer_email, photographer_id, region, country, service, hours,
-        hourly_price, total_amount, currency, start_at, meeting_point, notes, payment_provider, customer_token
+        hourly_price, total_amount, currency, start_at, meeting_point, notes, payment_provider, customer_token, status
       )
       VALUES (
         ${customerName}, ${customerPhone}, ${customerEmail || null}, ${Number(photographer.id)}, ${photographer.region},
         ${photographer.country}, ${tier.id}, ${hours}, ${tier.hourlyPrice}, ${total}, ${pricing.currency},
-        ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}
+        ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}, ${provider.initialStatus}
       )
-      RETURNING id
+      RETURNING *
     `
-    const bookingId = String(rows(inserted)[0]?.id)
+    const booking = rows(inserted)[0] ?? {}
+    const bookingId = String(booking.id)
     const payment = await provider.createPayment({
       id: bookingId,
       customerToken: token,
@@ -93,7 +96,16 @@ export async function createBooking(req: Request, db: QueryDatabase): Promise<Re
       paymentId: null,
     })
     await db.sql`UPDATE bookings SET payment_id = ${payment.paymentId}, updated_at = now() WHERE id = ${Number(bookingId)}`
-    return json(200, { bookingId, customerToken: token, checkoutUrl: payment.checkoutUrl, total, currency: pricing.currency })
+    // No payment page will follow, so the request itself is what has to reach the admin.
+    if (provider.initialStatus === 'requested') await notify({ ...booking, photographer_name: photographer.name }, origin)
+    return json(200, {
+      bookingId,
+      reference: String(booking.reference),
+      customerToken: token,
+      checkoutUrl: payment.checkoutUrl,
+      total,
+      currency: pricing.currency,
+    })
   } catch (error) {
     return saveFailed('booking', error)
   }
@@ -136,9 +148,14 @@ export async function authorizeBooking(booking: Row, db: QueryDatabase, origin: 
     const current = await db.sql`SELECT status FROM bookings WHERE id = ${Number(booking.id)}`
     return String(rows(current)[0]?.status)
   }
-  const notice = await submitBookingForm(toNotice({ ...booking, status: 'authorized' }), origin)
-  if (!notice.ok) console.error(`booking form notice failed: ${notice.error}`)
+  await notify({ ...booking, status: 'authorized' }, origin)
   return 'authorized'
+}
+
+/** A failed email never fails the booking; it is already saved and listed in /admin. */
+async function notify(booking: Row, origin: string): Promise<void> {
+  const notice = await submitBookingForm(toNotice(booking), origin)
+  if (!notice.ok) console.error(`booking form notice failed: ${notice.error}`)
 }
 
 /** How the payment page should take this booking's payment. */
@@ -182,7 +199,11 @@ async function findBooking(req: Request, db: QueryDatabase, tail: number): Promi
 }
 
 function summary(booking: Row) {
+  const link = booking.status === 'payment_pending' && booking.payment_link ? String(booking.payment_link) : null
   return {
+    reference: String(booking.reference),
+    paymentLink: link,
+    paymentProviderName: link ? paymentProviderName(link) : null,
     status: String(booking.status),
     total: Number(booking.total_amount),
     currency: String(booking.currency),
@@ -198,6 +219,8 @@ function toNotice(booking: Row): BookingNotice {
   const view = summary(booking)
   return {
     bookingId: text(booking.id),
+    reference: view.reference,
+    customerWhatsapp: `https://wa.me/${(bestEffortPhone(text(booking.customer_phone)) ?? text(booking.customer_phone)).replace(/\D/g, '')}`,
     customerName: text(booking.customer_name),
     phone: text(booking.customer_phone),
     email: text(booking.customer_email),

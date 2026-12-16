@@ -1,5 +1,6 @@
 import { actionAllowed, bookingActions, bookingStatuses, bookingStatusLabel, type AdminBooking } from '../../src/lib/bookingStatus.ts'
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
+import { checkPaymentLink, PAYMENT_LINK_DOMAINS } from '../../src/lib/paymentLinks.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paymentProvider } from './paymentProvider.ts'
@@ -29,28 +30,38 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
   const rule = bookingActions.find((item) => item.value === parsed.body.action)
-  if (!rule) return json(400, { error: 'Choose confirm, cancel, or complete.' })
+  if (!rule) return json(400, { error: 'Unknown booking action.' })
 
   const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
   if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Booking not found.' })
+
+  const needsLink = rule.value === 'send_link' || rule.value === 'replace_link'
+  const link = needsLink ? checkPaymentLink(String(parsed.body.paymentLink ?? '')) : null
+  if (needsLink && !link) {
+    return json(400, { error: `Enter an https payment link from: ${Object.keys(PAYMENT_LINK_DOMAINS).join(', ')}.` })
+  }
 
   try {
     const booking = rows(await db.sql`SELECT * FROM bookings WHERE id = ${Number(id)} LIMIT 1`)[0]
     if (!booking) return json(404, { error: 'Booking not found.' })
     const current = String(booking.status)
     if (!actionAllowed(rule.value, current)) {
-      return json(409, { error: `Cannot ${rule.value} a booking that is ${bookingStatusLabel(current).toLowerCase()}.` })
+      return json(409, { error: `"${rule.label}" is not possible for a booking that is ${bookingStatusLabel(current).toLowerCase()}.` })
     }
 
-    const usesProvider = rule.value === 'confirm' || rule.value === 'cancel'
-    const provider = usesProvider ? paymentProvider() : null
-    if (usesProvider && provider?.name !== booking.payment_provider) {
+    const usesProvider = rule.value === 'confirm' || (rule.value === 'cancel' && current !== 'confirmed')
+    const provider = usesProvider ? paymentProvider(String(booking.payment_provider)) : null
+    if (usesProvider && !provider) {
       return json(503, { error: 'The payment provider for this booking is not available.' })
     }
 
     // Change the status first, so two clicks cannot both capture or cancel the payment.
     const claimed = await db.sql`
-      UPDATE bookings SET status = ${rule.to}, updated_at = now()
+      UPDATE bookings SET
+        status = ${rule.to},
+        payment_link = COALESCE(${link}, payment_link),
+        paid_at = CASE WHEN ${rule.value === 'mark_paid'} THEN now() ELSE paid_at END,
+        updated_at = now()
       WHERE id = ${Number(id)} AND status = ${current}
       RETURNING id
     `
@@ -85,6 +96,9 @@ function toAdminBooking(row: Row): AdminBooking {
   const whatsapp = (phone: string) => (bestEffortPhone(phone) ?? phone).replace(/\D/g, '')
   return {
     id: text(row.id),
+    reference: text(row.reference),
+    paymentLink: text(row.payment_link),
+    paidAt: row.paid_at ? when(row.paid_at) : '',
     createdAt: when(row.created_at),
     status: text(row.status),
     customerName: text(row.customer_name),
