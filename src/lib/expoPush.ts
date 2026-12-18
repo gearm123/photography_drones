@@ -19,7 +19,7 @@ export async function sendBookingPush(booking: Record<string, unknown>, status: 
     const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ to: token, sound: 'default', ...message(booking), data: { bookingId: String(booking.id) } }),
+      body: JSON.stringify({ to: token, sound: 'default', ...message(booking), data: { bookingId: String(booking.id), customerToken: String(booking.customer_token), reference: String(booking.reference) } }),
       signal: AbortSignal.timeout(5000),
     })
     if (!response.ok) console.error(`booking push failed: ${response.status}`)
