@@ -1,4 +1,5 @@
 import { currencyOptions, parseRating, serviceOptions, type Currency, type ServiceTier } from './leadRules.ts'
+import { photoUrlFor } from './photographerPhoto.ts'
 import { serviceIds, type ServiceId } from './pricing.ts'
 import { launchRuleForMissingLocation, placeOf, type PublicPlace } from './publicPlace.ts'
 
@@ -13,6 +14,7 @@ export type PublicPhotographer = PublicPlace & {
   portfolioUrls: string[]
   rating: number
   services: ServiceId[]
+  photoUrl: string | null
 }
 
 const serviceValues = new Set<string>(serviceOptions.map((option) => option.value))
@@ -71,11 +73,12 @@ export function profileVisibility(lead: {
       hourlyRateCents: currency ? hourlyRateCents : null,
       currency: hourlyRateCents ? currency : null,
       portfolioUrls: lead.portfolioUrls.filter((url) => url.startsWith('https://') || url.startsWith('http://')).slice(0, 3),
+      photoUrl: null,
     },
   }
 }
 
-export function toPublicPhotographer(row: Record<string, unknown>): PublicPhotographer | null {
+export function toPublicPhotographer(row: Record<string, unknown>, origin = ''): PublicPhotographer | null {
   if (row.active === false) return null
   const specialties = list(row.specialties).filter(isServiceTier).slice(0, 4)
   const name = text(row.display_name)
@@ -98,6 +101,7 @@ export function toPublicPhotographer(row: Record<string, unknown>): PublicPhotog
     hourlyRateCents: validCurrency ? cents : null,
     currency: cents ? validCurrency : null,
     portfolioUrls: list(row.portfolio_urls).filter((url) => url.startsWith('https://') || url.startsWith('http://')).slice(0, 3),
+    photoUrl: origin ? photoUrlFor(origin, text(row.photographer_id), row.photo_version) : null,
   }
 }
 

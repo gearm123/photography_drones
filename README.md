@@ -54,6 +54,8 @@ The iPhone and Android apps read approved photographers and prices from public G
 - `GET /api/photographers` — active profiles, newest published first. Optional `specialty` is `mobile`, `professional`, `drone`, or `hotels`. Optional `limit` is 1–100. Optional `region` is a case-insensitive exact match and never matches `locationMissing` photographers.
 - `GET /api/photographers/:id` — one active profile. Unknown, pending, rejected, suspended, and deactivated photographers return 404.
 
+- `GET /api/photographer-photo/:id?v=` � profile photo (JPG, PNG, or WebP) with a one-year immutable cache. 404 when there is no photo or the photographer is not published. Profiles include `photoUrl`, an absolute URL with `v` set to the upload version, or `null`. Admins upload (max 3 MB) or remove it in the photographer edit form; files are stored in Netlify Blobs keyed by photographer id.
+
 Every approved photographer with a name is listed, so `specialties` can be `[]`, `workingAreas` and `location` can be empty, and `hourlyRateCents` and `currency` can be `null`. Currencies are `ILS`, `USD`, `EUR`, `GBP`, and `THB`.
 
 - `country` — `Thailand`, `Israel`, or `null` for an unrecognized place.

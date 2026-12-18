@@ -14,7 +14,7 @@ export async function handlePublicPhotographers(req: Request, db: QueryDatabase)
   }
 
   try {
-    if (parts.length === 3) return await onePhotographer(db, parts[2] ?? '')
+    if (parts.length === 3) return await onePhotographer(db, parts[2] ?? '', url.origin)
     return await listPhotographers(db, url)
   } catch (error) {
     console.error(`public photographer read failed: ${error instanceof Error ? error.message : 'unknown error'}`)
@@ -23,6 +23,7 @@ export async function handlePublicPhotographers(req: Request, db: QueryDatabase)
 }
 
 async function listPhotographers(db: QueryDatabase, url: URL): Promise<Response> {
+  const origin = url.origin
   const specialty = url.searchParams.get('specialty')?.trim() ?? ''
   if (specialty && !isServiceTier(specialty)) return publicJson(400, { error: 'Choose a known photography specialty.' })
 
@@ -35,14 +36,16 @@ async function listPhotographers(db: QueryDatabase, url: URL): Promise<Response>
 
   const rows = specialty
     ? await db.sql`
-        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services
+        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services,
+          (SELECT version FROM photographer_photos ph WHERE ph.photographer_id = photographer_profiles.photographer_id) AS photo_version
         FROM photographer_profiles
         WHERE active = true AND ${specialty} = ANY(specialties)
         ORDER BY published_at DESC NULLS LAST, photographer_id DESC
         LIMIT ${rowLimit}
       `
     : await db.sql`
-        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services
+        SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services,
+          (SELECT version FROM photographer_photos ph WHERE ph.photographer_id = photographer_profiles.photographer_id) AS photo_version
         FROM photographer_profiles
         WHERE active = true
         ORDER BY published_at DESC NULLS LAST, photographer_id DESC
@@ -50,25 +53,26 @@ async function listPhotographers(db: QueryDatabase, url: URL): Promise<Response>
       `
 
   const photographers = asRows(rows).flatMap((row) => {
-    const photographer = toPublicPhotographer(row)
+    const photographer = toPublicPhotographer(row, origin)
     if (!photographer || (region && photographer.region?.toLowerCase() !== region)) return []
     return [photographer]
   }).slice(0, limit)
   return publicJson(200, { photographers })
 }
 
-async function onePhotographer(db: QueryDatabase, rawId: string): Promise<Response> {
+async function onePhotographer(db: QueryDatabase, rawId: string, origin: string): Promise<Response> {
   if (!/^\d{1,18}$/.test(rawId)) return publicJson(404, { error: 'Photographer not found.' })
   const id = Number(rawId)
   if (!Number.isSafeInteger(id) || id <= 0) return publicJson(404, { error: 'Photographer not found.' })
 
   const rows = await db.sql`
-    SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services
+    SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services,
+          (SELECT version FROM photographer_photos ph WHERE ph.photographer_id = photographer_profiles.photographer_id) AS photo_version
     FROM photographer_profiles
     WHERE photographer_id = ${id} AND active = true
     LIMIT 1
   `
-  const photographer = asRows(rows).map((row) => toPublicPhotographer(row)).find((item): item is PublicPhotographer => item !== null)
+  const photographer = asRows(rows).map((row) => toPublicPhotographer(row, origin)).find((item): item is PublicPhotographer => item !== null)
   if (!photographer) return publicJson(404, { error: 'Photographer not found.' })
   return publicJson(200, { photographer })
 }

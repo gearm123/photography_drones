@@ -655,6 +655,7 @@ function EditForm({
           <input className={fieldClass} type="number" min="1" max="5" step="0.1" value={rating} onChange={(event) => setRating(event.target.value)} />
         </EditorField>
       </div>
+      <PhotoField id={lead.id} />
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">Specialties</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -701,6 +702,62 @@ function EditForm({
         </button>
       </div>
     </form>
+  )
+}
+
+function PhotoField({ id }: { id: string }) {
+  const url = `/api/admin/photographers/${id}/photo`
+  const [src, setSrc] = useState<string | null>(`${url}?t=${Date.now()}`)
+  const [message, setMessage] = useState('')
+  const [working, setWorking] = useState(false)
+
+  async function upload(file: File | undefined) {
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return setMessage('Choose a JPG, PNG, or WebP photo.')
+    if (file.size > 3 * 1024 * 1024) return setMessage('The photo must be 3 MB or smaller.')
+    setWorking(true)
+    setMessage('')
+    try {
+      const response = await fetch(url, { method: 'PUT', body: file })
+      if (!response.ok) setMessage((await readError(response)).error ?? "Request failed.")
+      else setSrc(`${url}?t=${Date.now()}`)
+    } catch {
+      setMessage('Could not upload the photo.')
+    }
+    setWorking(false)
+  }
+
+  async function remove() {
+    setWorking(true)
+    setMessage('')
+    try {
+      const response = await fetch(url, { method: 'DELETE' })
+      if (!response.ok) setMessage((await readError(response)).error ?? "Request failed.")
+      else setSrc(null)
+    } catch {
+      setMessage('Could not remove the photo.')
+    }
+    setWorking(false)
+  }
+
+  return (
+    <div className="mt-4">
+      <p className="text-sm font-medium">Profile photo (JPG, PNG, or WebP, up to 3 MB)</p>
+      <div className="mt-2 flex items-center gap-4">
+        {src ? (
+          <img src={src} alt="Profile preview" className="size-20 rounded-full border border-line object-cover" onError={() => setSrc(null)} />
+        ) : (
+          <div className="grid size-20 place-items-center rounded-full border border-dashed border-line text-xs text-muted">No photo</div>
+        )}
+        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={working} onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = '' }} className="text-sm" />
+        {src && (
+          <button type="button" disabled={working} onClick={() => void remove()} className="min-h-11 rounded-full border border-line px-4 text-sm font-medium">
+            Remove
+          </button>
+        )}
+      </div>
+      {message && <p className="mt-2 text-sm text-red-700">{message}</p>}
+    </div>
   )
 }
 

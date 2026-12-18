@@ -12,6 +12,7 @@ export type PublicPhotographer = {
   hourlyRateCents: number | null
   currency: string | null
   portfolioUrls: string[]
+  photoUrl: string | null
 }
 
 export async function fetchPhotographers(baseUrl: string, specialty?: string, region?: string): Promise<PublicPhotographer[]> {
@@ -76,6 +77,7 @@ function readPhotographer(value: unknown): PublicPhotographer {
     hourlyRateCents: typeof row.hourlyRateCents === 'number' ? row.hourlyRateCents : null,
     currency: typeof row.currency === 'string' ? row.currency : null,
     portfolioUrls: Array.isArray(row.portfolioUrls) ? row.portfolioUrls.filter((item): item is string => typeof item === 'string') : [],
+    photoUrl: typeof row.photoUrl === 'string' ? row.photoUrl : null,
   }
 }
 
