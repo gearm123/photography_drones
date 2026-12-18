@@ -123,6 +123,21 @@ export async function readBooking(req: Request, db: QueryDatabase): Promise<Resp
   }
 }
 
+export async function savePushToken(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  try {
+    const booking = await findBooking(req, db, 1)
+    if (!booking) return notFound()
+    const pushToken = typeof parsed.body.pushToken === 'string' ? parsed.body.pushToken.trim() : ''
+    if (!EXPO_PUSH_TOKEN.test(pushToken)) return json(400, { error: 'Enter a valid Expo push token.', fields: { pushToken: 'Enter a valid Expo push token.' } })
+    await db.sql`UPDATE bookings SET push_token = ${pushToken}, updated_at = now() WHERE id = ${Number(booking.id)}`
+    return json(200, { ok: true })
+  } catch (error) {
+    return saveFailed('booking push token', error)
+  }
+}
+
 export async function mockAuthorize(req: Request, db: QueryDatabase, origin: string): Promise<Response> {
   if (paymentProvider()?.name !== 'mock') return notFound()
   try {
@@ -213,6 +228,7 @@ function summary(booking: Row) {
     service: String(booking.service),
     hours: Number(booking.hours),
     startAt: new Date(booking.start_at as string | Date).toISOString(),
+    meetingPoint: String(booking.meeting_point),
     photographerName: String(booking.photographer_name),
   }
 }

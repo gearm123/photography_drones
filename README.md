@@ -71,7 +71,8 @@ Every approved photographer with a name is listed, so `specialties` can be `[]`,
 ## Bookings and payments
 
 - `POST /api/bookings` — body `{ photographerId, service, hours, startAt, meetingPoint, notes?, customerName, customerPhone, customerEmail? }`. `startAt` is ISO 8601 with a time zone, 1 hour to 7 days ahead. `hours` is a whole number within the pricing limits. Prices come from `src/lib/pricing.ts`, never from the request. Returns `{ bookingId, reference, customerToken, checkoutUrl, total, currency }`.
-- `GET /api/bookings/:id?token=` — `{ reference, status, total, currency, service, hours, startAt, photographerName, paymentLink, paymentProviderName }`. The last two are `null` unless the status is `payment_pending`. A wrong token returns 404.
+- `GET /api/bookings/:id?token=` — `{ reference, status, total, currency, service, hours, startAt, meetingPoint, photographerName, paymentLink, paymentProviderName }`. The last two are `null` unless the status is `payment_pending`. A wrong token returns 404.
+- `POST /api/bookings/:id/push-token?token=` � body `{ pushToken }` (an `ExponentPushToken[...]`). Sets the booking's push token. A wrong booking token returns 404.
 - `/pay/:id?token=` — booking summary page. The redirect that serves it is in `netlify.toml`, so it needs Netlify (or `netlify dev`).
 
 Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` is `manual` (default), `mock`, or `airwallex`. A booking that becomes `requested` or `authorized` submits the `new-booking` Netlify Form. To get the email, add a notification for `new-booking` in the Netlify Forms settings.

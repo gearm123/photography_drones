@@ -1,9 +1,12 @@
 import type { Config } from '@netlify/functions'
-import { mockAuthorize, readBooking, readCheckout } from './bookingApi.ts'
+import { mockAuthorize, readBooking, readCheckout, savePushToken } from './bookingApi.ts'
 import { database, json } from './leadHttp.ts'
 
 export default function handler(req: Request): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, '')
+  if (path.endsWith('/push-token')) {
+    return req.method === 'POST' ? savePushToken(req, database()) : Promise.resolve(json(405, { error: 'Method not allowed.' }))
+  }
   const authorizing = path.endsWith('/mock-authorize')
   if (authorizing !== (req.method === 'POST')) return Promise.resolve(json(405, { error: 'Method not allowed.' }))
   if (!authorizing) return path.endsWith('/checkout') ? readCheckout(req, database()) : readBooking(req, database())
@@ -12,7 +15,7 @@ export default function handler(req: Request): Promise<Response> {
 }
 
 export const config: Config = {
-  path: ['/api/bookings/:id', '/api/bookings/:id/checkout', '/api/bookings/:id/mock-authorize'],
+  path: ['/api/bookings/:id', '/api/bookings/:id/checkout', '/api/bookings/:id/mock-authorize', '/api/bookings/:id/push-token'],
   method: ['GET', 'POST'],
   rateLimit: {
     windowLimit: 60,
