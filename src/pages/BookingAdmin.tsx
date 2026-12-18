@@ -49,6 +49,24 @@ export function BookingAdmin() {
     void load()
   }, [load])
 
+  async function remove(booking: AdminBooking) {
+    if (!window.confirm(`Permanently delete cancelled booking ${booking.reference} for ${booking.customerName}? This cannot be undone.`)) return
+    setBusy(`${booking.id}:delete`)
+    setError('')
+    setFailed(null)
+    try {
+      await request(`/api/admin/bookings/${booking.id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'delete' }),
+      })
+    } catch (problem) {
+      setFailed({ id: booking.id, message: problem instanceof Error ? problem.message : 'The booking could not be deleted.' })
+    }
+    await load()
+    setBusy('')
+  }
+
   async function act(booking: AdminBooking, action: BookingAction) {
     const refund = booking.status === 'confirmed' ? ' This does not refund the payment.' : ''
     if (action === 'cancel' && !window.confirm(`Cancel booking ${booking.reference} for ${booking.customerName}?${refund}`)) return
@@ -180,6 +198,16 @@ export function BookingAdmin() {
                       {busy === `${booking.id}:${action.value}` ? 'Saving…' : action.label}
                     </button>
                   ))}
+                {booking.status === 'cancelled' ? (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center rounded-full border border-clay px-4 text-sm font-medium text-clay hover:bg-sand disabled:opacity-60"
+                    disabled={Boolean(busy)}
+                    onClick={() => void remove(booking)}
+                  >
+                    {busy === `${booking.id}:delete` ? 'Deleting…' : 'Delete'}
+                  </button>
+                ) : null}
               </div>
             </li>
           ))}

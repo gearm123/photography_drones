@@ -1,5 +1,6 @@
 import { actionAllowed, bookingActions, bookingStatuses, bookingStatusLabel, type AdminBooking } from '../../src/lib/bookingStatus.ts'
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
+import { sendBookingPush } from '../../src/lib/expoPush.ts'
 import { checkPaymentLink, PAYMENT_LINK_DOMAINS } from '../../src/lib/paymentLinks.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
@@ -29,6 +30,7 @@ export async function listBookings(req: Request, db: QueryDatabase): Promise<Res
 export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Response> {
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
+  if (parsed.body.action === 'delete') return deleteBooking(req, db)
   const rule = bookingActions.find((item) => item.value === parsed.body.action)
   if (!rule) return json(400, { error: 'Unknown booking action.' })
 
@@ -83,9 +85,23 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
         return json(502, { error: 'The payment provider refused. The booking was not changed.' })
       }
     }
+    // The link-replacing action keeps the status, so it sends nothing.
+    if (rule.value !== 'replace_link') await sendBookingPush(booking, rule.to)
     return json(200, { ok: true, status: rule.to })
   } catch (error) {
     return saveFailed('booking action', error)
+  }
+}
+
+async function deleteBooking(req: Request, db: QueryDatabase): Promise<Response> {
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Booking not found.' })
+  try {
+    const removed = await db.sql`DELETE FROM bookings WHERE id = ${Number(id)} AND status = 'cancelled' RETURNING id`
+    if (rows(removed).length === 0) return json(409, { error: 'Only cancelled bookings can be deleted.' })
+    return json(200, { ok: true })
+  } catch (error) {
+    return saveFailed('booking delete', error)
   }
 }
 

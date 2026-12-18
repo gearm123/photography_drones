@@ -5,6 +5,7 @@ import { paymentProviderName } from '../../src/lib/paymentLinks.ts'
 import { publicPricing, serviceTierNames } from '../../src/lib/pricing.ts'
 import { toPublicPhotographer } from '../../src/lib/publicPhotographer.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
+import { EXPO_PUSH_TOKEN } from '../../src/lib/expoPush.ts'
 import { airwallexCheckout } from './airwallex.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paymentProvider } from './paymentProvider.ts'
@@ -35,6 +36,8 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
   const customerEmail = read('customerEmail', 120)
   const meetingPoint = read('meetingPoint', 300, 2)
   const notes = read('notes', 1000)
+  const pushToken = typeof body.pushToken === 'string' ? body.pushToken.trim() : ''
+  if (body.pushToken != null && body.pushToken !== '' && !EXPO_PUSH_TOKEN.test(pushToken)) fields.pushToken = 'Enter a valid Expo push token.'
   if (customerPhone && customerPhone.replace(/\D/g, '').length < 6) fields.customerPhone = 'Enter a phone number.'
   if (customerEmail && !EMAIL.test(customerEmail)) fields.customerEmail = 'Enter a valid email address.'
 
@@ -77,12 +80,12 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
     const inserted = await db.sql`
       INSERT INTO bookings (
         customer_name, customer_phone, customer_email, photographer_id, region, country, service, hours,
-        hourly_price, total_amount, currency, start_at, meeting_point, notes, payment_provider, customer_token, status
+        hourly_price, total_amount, currency, start_at, meeting_point, notes, payment_provider, customer_token, status, push_token
       )
       VALUES (
         ${customerName}, ${customerPhone}, ${customerEmail || null}, ${Number(photographer.id)}, ${photographer.region},
         ${photographer.country}, ${tier.id}, ${hours}, ${tier.hourlyPrice}, ${total}, ${pricing.currency},
-        ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}, ${provider.initialStatus}
+        ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}
       )
       RETURNING *
     `
