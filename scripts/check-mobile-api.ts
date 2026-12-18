@@ -10,11 +10,11 @@ const privateLead = {
   name: 'Ada Lens',
   email: 'secret@example.com',
   phone: '+351900000000',
-  location: 'Lisbon',
+  location: 'Chaweng',
   equipment: 'Secret camera',
   experience: 'Secret years',
   availability: 'Secret nights',
-  workingAreas: 'Lisbon and Cascais',
+  workingAreas: 'Chaweng and Lamai',
   specialties: ['drone'],
   hourlyRateCents: '7550',
   currency: 'EUR',
@@ -43,8 +43,8 @@ const profiles = [
   {
     photographer_id: 1,
     display_name: 'Ada Lens',
-    location: 'Lisbon',
-    working_areas: 'Lisbon and Cascais',
+    location: 'Chaweng',
+    working_areas: 'Chaweng and Lamai',
     specialties: ['drone'],
     hourly_rate_cents: 7550,
     currency: 'EUR',
@@ -75,12 +75,13 @@ const profiles = [
   {
     photographer_id: 3,
     display_name: 'Cia Frame',
-    location: 'Faro',
-    working_areas: 'Algarve',
+    location: 'Koh Tao',
+    working_areas: 'Koh Tao',
     specialties: ['hotels'],
     hourly_rate_cents: 9000,
     currency: 'EUR',
     portfolio_urls: ['https://example.com/cia'],
+    photo_version: 1700000000000n,
     active: true,
     email: 'cia-private@example.com',
     phone: '+351922222222',
@@ -103,7 +104,7 @@ const db: QueryDatabase = {
       throw new Error(`Public query referenced private data: ${text}`)
     }
     let rows = profiles.filter((profile) => profile.active === true)
-    if (text.includes('photographer_id =')) rows = rows.filter((profile) => profile.photographer_id === values[0])
+    if (/WHERE photographer_id =/.test(text)) rows = rows.filter((profile) => profile.photographer_id === values[0])
     if (text.includes('ANY(specialties)')) {
       rows = rows.filter((profile) => profile.specialties.includes(String(values[0])))
     }
@@ -144,9 +145,11 @@ try {
   const hotels = await fetchPhotographers(baseUrl, 'hotels')
   assert.equal(hotels.length, 1)
   assert.equal(hotels[0]?.name, 'Cia Frame')
+  assert.equal(hotels[0]?.photoUrl, `${baseUrl}/api/photographer-photo/3?v=1700000000000`)
+  assert.equal(drones[0]?.photoUrl, null)
 
   const one = await fetchPhotographer(baseUrl, '1')
-  assert.equal(one.location, 'Lisbon')
+  assert.equal(one.location, 'Chaweng')
   assert.equal(JSON.stringify(one).includes('Secret camera'), false)
 
   await assert.rejects(() => fetchPhotographer(baseUrl, '2'), (error: unknown) => {

@@ -1,6 +1,6 @@
 # Tripframe
 
-Early-access landing page for an on-demand photography marketplace. Photographers apply on this website. Travelers will find a photographer in the iPhone and Android apps, which are still being built. The site does not book sessions, take payment, or create accounts.
+Early-access landing page for an on-demand photography marketplace. Photographers apply on this website. Travelers book a photographer in the iPhone and Android apps through the booking API below. The website itself does not take bookings or payments, or create accounts. Payment happens on a third-party payment link that we send after confirming a photographer.
 
 ## Local development
 
@@ -70,7 +70,7 @@ Every approved photographer with a name is listed, so `specialties` can be `[]`,
 
 ## Bookings and payments
 
-- `POST /api/bookings` — body `{ photographerId, service, hours, startAt, meetingPoint, notes?, customerName, customerPhone, customerEmail? }`. `startAt` is ISO 8601 with a time zone, 1 hour to 7 days ahead. `hours` is a whole number within the pricing limits. Prices come from `src/lib/pricing.ts`, never from the request. Returns `{ bookingId, reference, customerToken, checkoutUrl, total, currency }`.
+- `POST /api/bookings` — body `{ photographerId, service, hours, startAt, meetingPoint, notes?, customerName, customerPhone, customerEmail?, pushToken? }`. `pushToken` is an optional Expo push token (`ExponentPushToken[...]`) used for booking notifications; it is never returned.. `startAt` is ISO 8601 with a time zone, 1 hour to 7 days ahead. `hours` is a whole number within the pricing limits. Prices come from `src/lib/pricing.ts`, never from the request. Returns `{ bookingId, reference, customerToken, checkoutUrl, total, currency }`.
 - `GET /api/bookings/:id?token=` — `{ reference, status, total, currency, service, hours, startAt, meetingPoint, photographerName, paymentLink, paymentProviderName }`. The last two are `null` unless the status is `payment_pending`. A wrong token returns 404.
 - `POST /api/bookings/:id/push-token?token=` � body `{ pushToken }` (an `ExponentPushToken[...]`). Sets the booking's push token. A wrong booking token returns 404.
 - `/pay/:id?token=` — booking summary page. The redirect that serves it is in `netlify.toml`, so it needs Netlify (or `netlify dev`).
