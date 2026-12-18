@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
 import App from './App.tsx'
+import { publicPricing } from './lib/pricing.ts'
 import { LanguageProvider } from './i18n/LanguageContext.tsx'
 import type { Locale } from './i18n/types.ts'
 import { seoHead } from './seo/documentHead.ts'
@@ -16,4 +17,4 @@ export function render(locale: Locale = 'en') {
   )
 }
 
-export { htmlTag, seoHead }
+export { htmlTag, publicPricing, seoHead }

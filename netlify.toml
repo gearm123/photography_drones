@@ -40,6 +40,21 @@
   status = 301
 
 [[redirects]]
+  from = "/customers"
+  to = "/customers/"
+  status = 301
+
+[[redirects]]
+  from = "/terms"
+  to = "/terms/"
+  status = 301
+
+[[redirects]]
+  from = "/refunds"
+  to = "/refunds/"
+  status = 301
+
+[[redirects]]
   from = "/pay/*"
   to = "/pay/index.html"
   status = 200

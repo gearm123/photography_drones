@@ -13,6 +13,9 @@ export function Footer() {
     { href: '#faq', label: t.footer.faq },
     { href: '#support', label: t.footer.support },
     { href: '#photographers', label: t.footer.apply },
+    { href: '/customers/', label: 'For travelers' },
+    { href: '/terms/', label: 'Terms of service' },
+    { href: '/refunds/', label: 'Refund policy' },
     { href: '/privacy/', label: t.footer.privacy },
     { href: '/admin', label: t.footer.leads },
   ]

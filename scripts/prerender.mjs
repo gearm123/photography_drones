@@ -10,7 +10,7 @@ if (!template.includes('<!--app-html-->') || !template.includes('<!--seo:start--
   throw new Error('Prerender placeholders missing from dist/index.html')
 }
 
-const { render, seoHead, htmlTag } = await import(pathToFileURL(serverEntry).href)
+const { render, seoHead, htmlTag, publicPricing } = await import(pathToFileURL(serverEntry).href)
 
 function applyHead(html, kind) {
   return html
@@ -67,6 +67,14 @@ if (!admin.includes('noindex, nofollow') || admin.includes('Your Trip Deserves M
 }
 mkdirSync(path.resolve('dist/admin'), { recursive: true })
 writeFileSync(path.resolve('dist/admin/index.html'), admin)
+
+// Prices on the travelers page come from src/lib/pricing.ts, so they cannot drift.
+const pricing = publicPricing('thailand')
+const priceList = '<ul>' + pricing.tiers.map((tier) => `<li><strong>${tier.name}</strong> — ฿${tier.hourlyPrice.toLocaleString('en-US')} per hour</li>`).join('') + '</ul>'
+const customersPath = path.resolve('dist/customers/index.html')
+const customers = readFileSync(customersPath, 'utf8')
+if (!customers.includes('<!--prices-->')) throw new Error('Customers page is missing the price placeholder')
+writeFileSync(customersPath, customers.replace('<!--prices-->', priceList))
 
 const privacy = readFileSync(path.resolve('dist/privacy/index.html'), 'utf8')
 if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !privacy.includes('rel="canonical" href="https://photography-invite.netlify.app/privacy/"')) {
