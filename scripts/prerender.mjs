@@ -10,7 +10,7 @@ if (!template.includes('<!--app-html-->') || !template.includes('<!--seo:start--
   throw new Error('Prerender placeholders missing from dist/index.html')
 }
 
-const { render, seoHead, htmlTag, publicPricing } = await import(pathToFileURL(serverEntry).href)
+const { render, seoHead, htmlTag, publicPricing, supportEmail } = await import(pathToFileURL(serverEntry).href)
 
 function applyHead(html, kind) {
   return html
@@ -36,7 +36,7 @@ if (!visible.includes('Join Our Photographer Network') || !visible.includes('App
 if (!visible.includes('Why photographers join Tripframe.') || !visible.includes('All levels are welcome') || !visible.includes('Koh Samui')) {
   throw new Error('Prerendered HTML is missing the photographer program')
 }
-if (!visible.includes('Photographer questions.') || !visible.includes('hello@tripframe.com')) {
+if (!visible.includes('Photographer questions.') || !visible.includes(supportEmail)) {
   throw new Error('Prerendered HTML is missing photographer support')
 }
 if (visible.includes('Get Early Access') || visible.includes('id="travelers"')) {
@@ -75,6 +75,12 @@ const customersPath = path.resolve('dist/customers/index.html')
 const customers = readFileSync(customersPath, 'utf8')
 if (!customers.includes('<!--prices-->')) throw new Error('Customers page is missing the price placeholder')
 writeFileSync(customersPath, customers.replace('<!--prices-->', priceList))
+
+// The static pages carry a placeholder, so the address is set in one place: src/content/photographerOffer.ts.
+for (const name of ['customers', 'terms', 'refunds', 'privacy']) {
+  const file = path.resolve(`dist/${name}/index.html`)
+  writeFileSync(file, readFileSync(file, 'utf8').replaceAll('{{SUPPORT_EMAIL}}', supportEmail))
+}
 
 const privacy = readFileSync(path.resolve('dist/privacy/index.html'), 'utf8')
 if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !privacy.includes('rel="canonical" href="https://photography-invite.netlify.app/privacy/"')) {

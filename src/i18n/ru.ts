@@ -1,3 +1,5 @@
+import { supportEmail } from '../content/photographerOffer.ts'
+
 import type { Copy } from './en.ts'
 
 export const ru: Copy = {
@@ -195,7 +197,7 @@ export const ru: Copy = {
       {
         question: 'К кому обращаться?',
         answer:
-          'Напишите на hello@tripframe.com с адреса из заявки и укажите имя. Мы поможем с заявкой или одобрением. Телефонной линии поддержки нет.',
+          `Напишите на ${supportEmail} с адреса из заявки и укажите имя. Мы поможем с заявкой или одобрением. Телефонной линии поддержки нет.`,
       },
     ],
     supportEyebrow: 'Поддержка',
@@ -326,7 +328,7 @@ export const ru: Copy = {
     },
     sending: 'Отправка…',
     submit: 'Присоединиться к сети фотографов',
-    noscript: 'Чтобы отправить форму, нужен JavaScript. Напишите на hello@tripframe.com.',
+    noscript: `Чтобы отправить форму, нужен JavaScript. Напишите на ${supportEmail}.`,
     checkFields: 'Проверьте отмеченные поля.',
     couldNotSave: 'Заявка не сохранена.',
     fixThese: 'Исправьте это и отправьте снова:',

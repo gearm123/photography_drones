@@ -1,3 +1,5 @@
+import { supportEmail } from '../content/photographerOffer.ts'
+
 import type { Copy } from './en.ts'
 
 export const he: Copy = {
@@ -186,7 +188,7 @@ export const he: Copy = {
       {
         question: 'אל מי פונים?',
         answer:
-          'שלחו מייל אל hello@tripframe.com מהכתובת שבבקשה וצרפו את השם. אפשר לעזור עם הבקשה או עם אישור. אין קו טלפון לתמיכה.',
+          `שלחו מייל אל ${supportEmail} מהכתובת שבבקשה וצרפו את השם. אפשר לעזור עם הבקשה או עם אישור. אין קו טלפון לתמיכה.`,
       },
     ],
     supportEyebrow: 'תמיכה',
@@ -313,7 +315,7 @@ export const he: Copy = {
     },
     sending: 'שולחים…',
     submit: 'הצטרפות לרשת הצלמים',
-    noscript: 'צריך JavaScript כדי לשלוח את הטופס. אפשר לכתוב אל hello@tripframe.com.',
+    noscript: `צריך JavaScript כדי לשלוח את הטופס. אפשר לכתוב אל ${supportEmail}.`,
     checkFields: 'בדקו את השדות המסומנים.',
     couldNotSave: 'הבקשה לא נשמרה.',
     fixThese: 'תקנו את זה ושלחו שוב:',

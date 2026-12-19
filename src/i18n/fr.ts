@@ -1,3 +1,5 @@
+import { supportEmail } from '../content/photographerOffer.ts'
+
 import type { Copy } from './en.ts'
 
 export const fr: Copy = {
@@ -206,7 +208,7 @@ export const fr: Copy = {
       {
         question: 'Qui contacter ?',
         answer:
-          'Écrivez à hello@tripframe.com depuis l’adresse de votre candidature et indiquez votre nom. Nous pouvons aider pour une candidature ou une acceptation. Il n’y a pas de ligne téléphonique.',
+          `Écrivez à ${supportEmail} depuis l’adresse de votre candidature et indiquez votre nom. Nous pouvons aider pour une candidature ou une acceptation. Il n’y a pas de ligne téléphonique.`,
       },
     ],
     supportEyebrow: 'Assistance',
@@ -338,7 +340,7 @@ export const fr: Copy = {
     },
     sending: 'Envoi…',
     submit: 'Rejoindre le réseau de photographes',
-    noscript: 'JavaScript est nécessaire pour envoyer ce formulaire. Écrivez à hello@tripframe.com.',
+    noscript: `JavaScript est nécessaire pour envoyer ce formulaire. Écrivez à ${supportEmail}.`,
     checkFields: 'Vérifiez les champs indiqués.',
     couldNotSave: 'Cette candidature n’a pas été enregistrée.',
     fixThese: 'Corrigez ceci, puis envoyez à nouveau :',

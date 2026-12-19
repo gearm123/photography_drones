@@ -1,3 +1,5 @@
+import { supportEmail } from '../content/photographerOffer.ts'
+
 import type { Copy } from './en.ts'
 
 export const th: Copy = {
@@ -191,7 +193,7 @@ export const th: Copy = {
       {
         question: 'ติดต่อใคร',
         answer:
-          'ส่งอีเมลถึง hello@tripframe.com จากที่อยู่ในใบสมัคร และระบุชื่อของคุณ เราช่วยเรื่องใบสมัครหรือการอนุมัติได้ ไม่มีเบอร์โทรสำหรับติดต่อ',
+          `ส่งอีเมลถึง ${supportEmail} จากที่อยู่ในใบสมัคร และระบุชื่อของคุณ เราช่วยเรื่องใบสมัครหรือการอนุมัติได้ ไม่มีเบอร์โทรสำหรับติดต่อ`,
       },
     ],
     supportEyebrow: 'ช่วยเหลือ',
@@ -320,7 +322,7 @@ export const th: Copy = {
     },
     sending: 'กำลังส่ง…',
     submit: 'เข้าร่วมเครือข่ายช่างภาพ',
-    noscript: 'ต้องใช้ JavaScript เพื่อส่งแบบฟอร์มนี้ หรือส่งอีเมลถึง hello@tripframe.com',
+    noscript: `ต้องใช้ JavaScript เพื่อส่งแบบฟอร์มนี้ หรือส่งอีเมลถึง ${supportEmail}`,
     checkFields: 'ตรวจช่องที่เน้นไว้',
     couldNotSave: 'ใบสมัครนี้ยังไม่ถูกบันทึก',
     fixThese: 'แก้รายการนี้ แล้วส่งอีกครั้ง:',

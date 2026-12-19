@@ -1,3 +1,5 @@
+import { supportEmail } from '../content/photographerOffer.ts'
+
 export const en = {
   meta: {
     title: 'Tripframe — Your Trip Deserves More Than Selfies',
@@ -193,7 +195,7 @@ export const en = {
       {
         question: 'Who do I contact?',
         answer:
-          'Email hello@tripframe.com from the address on your application and include your name. We can help with the application or an approval. There is no phone support line.',
+          `Email ${supportEmail} from the address on your application and include your name. We can help with the application or an approval. There is no phone support line.`,
       },
     ],
     supportEyebrow: 'Support',
@@ -325,7 +327,7 @@ export const en = {
     },
     sending: 'Sending…',
     submit: 'Join Our Photographer Network',
-    noscript: 'JavaScript is required to send this form. Email hello@tripframe.com instead.',
+    noscript: `JavaScript is required to send this form. Email ${supportEmail} instead.`,
     checkFields: 'Check the highlighted fields.',
     couldNotSave: 'This application was not saved.',
     fixThese: 'Fix these, then send it again:',

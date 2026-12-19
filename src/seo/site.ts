@@ -1,10 +1,11 @@
+import { supportEmail } from '../content/photographerOffer.ts'
 import type { Locale } from '../i18n/types.ts'
 
 /** Public site origin. Replace this when Tripframe has its own domain. */
 export const SITE_ORIGIN = 'https://photography-invite.netlify.app'
 
 export const SITE_NAME = 'Tripframe'
-export const SUPPORT_EMAIL = 'hello@tripframe.com'
+export const SUPPORT_EMAIL = supportEmail
 
 export const INDEXABLE_LOCALES = ['en', 'he', 'fr', 'ru', 'th'] as const satisfies readonly Locale[]
 
