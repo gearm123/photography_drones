@@ -34,6 +34,7 @@ export function BookingAdmin() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [links, setLinks] = useState<Record<string, string>>({})
+  const [copied, setCopied] = useState('')
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null)
 
   const load = useCallback(async () => {
@@ -157,6 +158,15 @@ export function BookingAdmin() {
                 <Item label="Starts (Thailand time)">{formatWhen(booking.startAt, 'Asia/Bangkok')}</Item>
                 <Item label="Meeting point">{booking.meetingPoint}</Item>
                 <Item label="Notes">{booking.notes || 'None'}</Item>
+                <Item label="Customer link">
+                  <button
+                    type="button"
+                    className="underline decoration-line underline-offset-4"
+                    onClick={() => void navigator.clipboard.writeText(booking.customerLink).then(() => setCopied(booking.id))}
+                  >
+                    {copied === booking.id ? 'Copied' : 'Copy link'}
+                  </button>
+                </Item>
                 {booking.reviewNote ? <Item label="Needs review">{booking.reviewNote}</Item> : null}
                 <Item label="Created">{formatWhen(booking.createdAt)}</Item>
                 {booking.paymentLink ? (
@@ -199,6 +209,16 @@ export function BookingAdmin() {
                       {busy === `${booking.id}:${action.value}` ? 'Saving…' : action.label}
                     </button>
                   ))}
+                {['requested', 'payment_pending', 'confirmed'].includes(booking.status) && booking.customerWhatsapp ? (
+                  <a
+                    href={`https://wa.me/${booking.customerWhatsapp}?text=${encodeURIComponent(whatsappMessage(booking))}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-ink/30"
+                  >
+                    WhatsApp customer
+                  </a>
+                ) : null}
                 {booking.status === 'cancelled' ? (
                   <button
                     type="button"
@@ -225,6 +245,17 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
       <dd className="mt-1 break-words">{children}</dd>
     </div>
   )
+}
+
+function whatsappMessage(booking: AdminBooking): string {
+  const when = formatWhen(booking.startAt, 'Asia/Bangkok')
+  if (booking.status === 'requested') {
+    return `Hi ${booking.customerName}, we got your Tripframe request ${booking.reference} and are confirming your photographer. Your booking: ${booking.customerLink}`
+  }
+  if (booking.status === 'payment_pending') {
+    return `Hi ${booking.customerName}! Your photographer is confirmed for ${when} at ${booking.meetingPoint} \u{1F4F8} Pay securely here to lock it in: ${booking.customerLink}`
+  }
+  return `You're booked! ${booking.reference}, ${when}, ${booking.meetingPoint}. Details: ${booking.customerLink}`
 }
 
 function Whatsapp({ number, text }: { number: string; text: string }) {

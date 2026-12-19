@@ -51,4 +51,5 @@ export type AdminBooking = {
   meetingPoint: string
   notes: string
   reviewNote: string
+  customerLink: string
 }

@@ -74,6 +74,7 @@ Prices live in the `pricing_configs` table and are edited in `/admin` under **Pr
 
 - `POST /api/bookings` â€” body `{ photographerId, service, hours, startAt, meetingPoint, notes?, customerName, customerPhone, customerEmail?, pushToken?, source? }`. `source` is `web` or `app` (default `app`) and decides where PayPal sends the customer afterwards. `pushToken` is an optional Expo push token (`ExponentPushToken[...]`) used for booking notifications; it is never returned.. `startAt` is ISO 8601 with a time zone, 1 hour to 7 days ahead. `hours` is a whole number within the pricing limits. Prices come from `src/lib/pricing.ts`, never from the request. Returns `{ bookingId, reference, customerToken, checkoutUrl, total, currency }`.
 - `GET /api/bookings/:id?token=` â€” `{ reference, status, total, currency, service, hours, startAt, meetingPoint, photographerName, paymentLink, paymentProviderName }`. The last two are `null` unless the status is `payment_pending`. A wrong token returns 404.
+- `POST /api/bookings/lookup` — body `{ reference, phone }`. Returns `{ bookingId, customerToken }` when the reference and the phone number (compared as digits) both match, otherwise 404. Limited to 10 requests a minute per IP. CORS is open like the other public booking routes.
 - `POST /api/bookings/:id/push-token?token=` — body `{ pushToken }` (an `ExponentPushToken[...]`). Sets the booking's push token. A wrong booking token returns 404.
 - `/pay/:id?token=` â€” booking summary page. The redirect that serves it is in `netlify.toml`, so it needs Netlify (or `netlify dev`).
 
@@ -93,6 +94,7 @@ Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` i
 PayPal (optional, alongside the manual payment link):
 - `PAYPAL_ENV` — `sandbox` (api-m.sandbox.paypal.com) or `live` (api-m.paypal.com)
 - `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`
+- `PAYMENT_WINDOW_HOURS` — optional, default 6. A scheduled function runs every 15 minutes and marks `payment_pending` bookings `expired` when they have been unpaid this long, or start within 2 hours
 - `BOOKING_SITE_URL` — optional. The web booking app's origin, such as `https://book.example.com`. PayPal sends customers whose booking has `source` `web` back to `{BOOKING_SITE_URL}/booking/{id}`. Without it, or for app bookings, they land on `/pay/done`
 - `PAYPAL_WEBHOOK_ID` — shown when you register the webhook
 

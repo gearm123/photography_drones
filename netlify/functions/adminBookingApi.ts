@@ -1,5 +1,6 @@
 import { actionAllowed, bookingActions, bookingStatuses, bookingStatusLabel, type AdminBooking } from '../../src/lib/bookingStatus.ts'
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
+import { customerBookingUrl } from '../../src/lib/bookingLink.ts'
 import { sendBookingPush } from '../../src/lib/expoPush.ts'
 import { checkPaymentLink, PAYMENT_LINK_DOMAINS } from '../../src/lib/paymentLinks.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
@@ -67,6 +68,7 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
         status = ${rule.to},
         payment_link = COALESCE(${link}, payment_link),
         paid_at = CASE WHEN ${rule.value === 'mark_paid'} THEN now() ELSE paid_at END,
+        payment_pending_at = CASE WHEN ${rule.to === 'payment_pending'} THEN now() ELSE payment_pending_at END,
         updated_at = now()
       WHERE id = ${Number(id)} AND status = ${current}
       RETURNING id
@@ -158,6 +160,7 @@ function toAdminBooking(row: Row): AdminBooking {
     meetingPoint: text(row.meeting_point),
     notes: text(row.notes),
     reviewNote: text(row.review_note),
+    customerLink: customerBookingUrl({ id: row.id, customer_token: row.customer_token }, process.env.BOOKING_SITE_URL),
   }
 }
 

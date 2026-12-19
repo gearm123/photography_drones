@@ -125,6 +125,22 @@ export async function readBooking(req: Request, db: QueryDatabase): Promise<Resp
   }
 }
 
+/** Lets a customer who lost the link find their booking with the reference and the phone number they booked with. */
+export async function lookupBooking(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const reference = typeof parsed.body.reference === 'string' ? parsed.body.reference.trim().toUpperCase() : ''
+  const phone = typeof parsed.body.phone === 'string' ? parsed.body.phone.replace(/\D/g, '') : ''
+  if (!/^TF-\d{1,15}$/.test(reference) || phone.length < 6) return notFound()
+  try {
+    const booking = rows(await db.sql`SELECT id, customer_token, customer_phone FROM bookings WHERE reference = ${reference} LIMIT 1`)[0]
+    if (!booking || String(booking.customer_phone).replace(/\D/g, '') !== phone) return notFound()
+    return json(200, { bookingId: String(booking.id), customerToken: String(booking.customer_token) })
+  } catch (error) {
+    return saveFailed('booking lookup', error)
+  }
+}
+
 export async function savePushToken(req: Request, db: QueryDatabase): Promise<Response> {
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
