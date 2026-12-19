@@ -79,7 +79,7 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
           reference: String(booking.reference),
           totalAmount: Number(booking.total_amount),
           currency: String(booking.currency),
-        })
+        }, returnUrlFor(booking))
         await db.sql`
           UPDATE bookings SET payment_provider = 'paypal', payment_id = ${order.orderId}, payment_link = ${order.approveUrl}, updated_at = now()
           WHERE id = ${Number(id)}
@@ -113,6 +113,12 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
   } catch (error) {
     return saveFailed('booking action', error)
   }
+}
+
+/** Web bookings come back to the booking page on the web app; app bookings use the plain done page. */
+function returnUrlFor(booking: Row): string | undefined {
+  const site = process.env.BOOKING_SITE_URL?.trim().replace(/\/+$/, '')
+  return booking.source === 'web' && site ? `${site}/booking/${String(booking.id)}` : undefined
 }
 
 async function deleteBooking(req: Request, db: QueryDatabase): Promise<Response> {

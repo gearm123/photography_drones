@@ -36,6 +36,8 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
   const customerEmail = read('customerEmail', 120)
   const meetingPoint = read('meetingPoint', 300, 2)
   const notes = read('notes', 1000)
+  const source = body.source == null || body.source === '' ? 'app' : body.source
+  if (source !== 'web' && source !== 'app') fields.source = 'Source must be "web" or "app".'
   const pushToken = typeof body.pushToken === 'string' ? body.pushToken.trim() : ''
   if (body.pushToken != null && body.pushToken !== '' && !EXPO_PUSH_TOKEN.test(pushToken)) fields.pushToken = 'Enter a valid Expo push token.'
   if (customerPhone && customerPhone.replace(/\D/g, '').length < 6) fields.customerPhone = 'Enter a phone number.'
@@ -80,12 +82,12 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
     const inserted = await db.sql`
       INSERT INTO bookings (
         customer_name, customer_phone, customer_email, photographer_id, region, country, service, hours,
-        hourly_price, total_amount, currency, start_at, meeting_point, notes, payment_provider, customer_token, status, push_token
+        hourly_price, total_amount, currency, start_at, meeting_point, notes, payment_provider, customer_token, status, push_token, source
       )
       VALUES (
         ${customerName}, ${customerPhone}, ${customerEmail || null}, ${Number(photographer.id)}, ${photographer.region},
         ${photographer.country}, ${tier.id}, ${hours}, ${tier.firstHourPrice}, ${total}, ${pricing.currency},
-        ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}
+        ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}, ${source}
       )
       RETURNING *
     `

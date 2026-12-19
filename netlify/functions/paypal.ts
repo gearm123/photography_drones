@@ -59,6 +59,7 @@ function failure(what: string, status: number, result: Record<string, unknown>) 
 export async function createPaypalOrder(
   s: Settings,
   booking: { reference: string; totalAmount: number; currency: string },
+  returnUrl = DONE_URL,
 ): Promise<{ orderId: string; approveUrl: string }> {
   const { ok, status, result } = await call(
     s,
@@ -79,8 +80,8 @@ export async function createPaypalOrder(
             brand_name: 'Tripframe',
             shipping_preference: 'NO_SHIPPING',
             user_action: 'PAY_NOW',
-            return_url: DONE_URL,
-            cancel_url: DONE_URL,
+            return_url: returnUrl,
+            cancel_url: returnUrl,
           },
         },
       },
