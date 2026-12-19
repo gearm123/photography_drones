@@ -1,4 +1,5 @@
 import { customerBookingUrl } from '../../src/lib/bookingLink.ts'
+import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import type { PaymentProvider } from './paymentProvider.ts'
 
 const HOSTS = { sandbox: 'https://api-m.sandbox.paypal.com', live: 'https://api-m.paypal.com' } as const
@@ -57,16 +58,42 @@ function failure(what: string, status: number, result: Record<string, unknown>) 
   return new Error(`PayPal ${what} returned ${status}${name}.`)
 }
 
+/** International dialling codes, longest first where one is a prefix of another. Used to split a number into code and national part. */
+const DIAL_CODES = ['972', '66', '65', '60', '62', '63', '84', '81', '82', '86', '91', '61', '64', '44', '49', '33', '34', '39', '31', '32', '41', '43', '46', '47', '45', '48', '30', '351', '353', '358', '380', '90', '971', '966', '7', '1']
+
+export type Payer = { name?: string; phone?: string; email?: string }
+
+/** The PayPal `payer` object prefilled from the booking. Empty or unusable fields are left out; null when nothing is left. */
+export function paypalPayer(input: Payer): Record<string, unknown> | null {
+  const payer: Record<string, unknown> = {}
+  const given = input.name?.trim().split(/\s+/)[0] ?? ''
+  if (given) payer.name = { given_name: given.slice(0, 140) }
+  if (input.email?.trim()) payer.email_address = input.email.trim()
+  const e164 = bestEffortPhone(input.phone ?? '')
+  const code = e164 ? DIAL_CODES.find((item) => e164.startsWith(`+${item}`)) : undefined
+  const national = e164 && code ? e164.slice(code.length + 1) : ''
+  if (/^\d{4,14}$/.test(national)) payer.phone = { phone_type: 'MOBILE', phone_number: { national_number: national } }
+  return Object.keys(payer).length > 0 ? payer : null
+}
+
+/** A BCP-47 language-region tag such as "th-TH", normalised to "th-TH"; anything else is "en-US". */
+export function paypalLocale(value: unknown): string {
+  const match = typeof value === 'string' ? /^([a-z]{2})[-_]([a-z]{2})$/i.exec(value.trim()) : null
+  return match ? `${match[1]!.toLowerCase()}-${match[2]!.toUpperCase()}` : 'en-US'
+}
+
 export async function createPaypalOrder(
   s: Settings,
-  booking: { reference: string; totalAmount: number; currency: string },
+  booking: { reference: string; totalAmount: number; currency: string; payer?: Payer; locale?: string },
   returnUrl = DONE_URL,
 ): Promise<{ orderId: string; approveUrl: string }> {
-  const { ok, status, result } = await call(
+  const payer = paypalPayer(booking.payer ?? {})
+  const send = (withPayer: boolean) => call(
     s,
     '/v2/checkout/orders',
     {
       intent: 'AUTHORIZE',
+      ...(withPayer && payer ? { payer } : {}),
       purchase_units: [
         {
           reference_id: booking.reference,
@@ -79,6 +106,8 @@ export async function createPaypalOrder(
         paypal: {
           experience_context: {
             brand_name: 'Tripframe',
+            landing_page: 'GUEST_CHECKOUT',
+            locale: paypalLocale(booking.locale),
             shipping_preference: 'NO_SHIPPING',
             user_action: 'PAY_NOW',
             return_url: returnUrl,
@@ -87,8 +116,14 @@ export async function createPaypalOrder(
         },
       },
     },
-    `tripframe-order-${booking.reference}`,
+    withPayer ? `tripframe-order-${booking.reference}` : `tripframe-order-${booking.reference}-nopayer`,
   )
+  let { ok, status, result } = await send(true)
+  // A rejected prefill must not lose the booking: log it and try once without the payer.
+  if (!ok && payer && status >= 400 && status < 500) {
+    console.error(`${failure('create order', status, result).message} Retrying without the payer.`)
+    ;({ ok, status, result } = await send(false))
+  }
   if (!ok) throw failure('create order', status, result)
   const links = Array.isArray(result.links) ? (result.links as { rel?: string; href?: string }[]) : []
   const link = links.find((item) => item.rel === 'payer-action') ?? links.find((item) => item.rel === 'approve')
@@ -179,7 +214,7 @@ export const paypalProvider: PaymentProvider = {
   async createPayment(booking) {
     const settings = paypalSettings()
     if (!settings || !booking.reference) throw new Error('PayPal is not configured.')
-    const order = await createPaypalOrder(settings, { reference: booking.reference, totalAmount: booking.totalAmount, currency: booking.currency }, booking.returnUrl)
+    const order = await createPaypalOrder(settings, { reference: booking.reference, totalAmount: booking.totalAmount, currency: booking.currency, payer: booking.payer, locale: booking.locale }, booking.returnUrl)
     return { paymentId: order.orderId, checkoutUrl: order.approveUrl }
   },
   async capture() {},

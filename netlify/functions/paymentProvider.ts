@@ -10,6 +10,10 @@ export type Booking = {
   /** Set when the provider needs them to create the payment. */
   reference?: string
   returnUrl?: string
+  /** Prefills the payment page; PayPal only. */
+  payer?: { name?: string; phone?: string; email?: string }
+  /** Language of the PayPal page, such as "th-TH". */
+  locale?: string
 }
 
 export type PaymentProvider = {

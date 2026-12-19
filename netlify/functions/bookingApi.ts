@@ -121,6 +121,8 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
       paymentId: null,
       reference: String(booking.reference),
       returnUrl: paypalReturnUrl({ id: bookingId, customer_token: token, source }),
+      payer: { name: customerName, phone: customerPhone, email: customerEmail },
+      locale: typeof body.locale === 'string' ? body.locale : undefined,
     })
     // A PayPal checkoutUrl is also the payment link the customer is sent to.
     const paymentLink = provider.name === 'paypal' ? payment.checkoutUrl : null

@@ -4,6 +4,7 @@ import adminLeads from '../netlify/functions/admin-leads.ts'
 import { cancelBooking, cancelPreview, createBooking, readBooking } from '../netlify/functions/bookingApi.ts'
 import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
+import { createPaypalOrder, paypalLocale, paypalPayer } from '../netlify/functions/paypal.ts'
 import { launchRegions, regionById, regionByIdOrName, regionFor } from '../src/lib/regions.ts'
 import { placeOf } from '../src/lib/publicPlace.ts'
 import { route as bookingRoute } from '../netlify/functions/booking.ts'
@@ -366,6 +367,37 @@ try {
   )
   assert.equal(lookup.status, 404)
   assert.equal(((await lookup.json()) as { error: string }).error, 'Booking not found.')
+
+  // The PayPal payer is prefilled from the booking, with no empty fields.
+  assert.deepEqual(paypalPayer({ name: 'Tess Traveler', phone: '+66 81 234 5678' }), { name: { given_name: 'Tess' }, phone: { phone_type: 'MOBILE', phone_number: { national_number: '812345678' } } })
+  assert.deepEqual(paypalPayer({ name: 'Tess', phone: '081-234-5678', email: 'tess@example.com' }), { name: { given_name: 'Tess' }, email_address: 'tess@example.com', phone: { phone_type: 'MOBILE', phone_number: { national_number: '812345678' } } })
+  assert.deepEqual(paypalPayer({ name: ' ', phone: 'abc', email: '' }), null)
+  assert.deepEqual(paypalPayer({ name: 'Dan', phone: '+972501234567' })?.phone, { phone_type: 'MOBILE', phone_number: { national_number: '501234567' } })
+
+  for (const [input, expected] of [['th-TH', 'th-TH'], ['en-US', 'en-US'], ['he-IL', 'he-IL'], ['th_th', 'th-TH'], ['english', 'en-US'], ['', 'en-US'], [undefined, 'en-US'], [5, 'en-US']] as const) assert.equal(paypalLocale(input), expected)
+  // The order asks for guest checkout, and a rejected payer is retried once without it.
+  const sent: Record<string, any>[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (String(url).includes('/oauth2/token')) return Response.json({ access_token: 'x', expires_in: 3600 })
+    const body = JSON.parse(String(init?.body))
+    sent.push(body)
+    return body.payer ? Response.json({ name: 'UNPROCESSABLE_ENTITY' }, { status: 422 }) : Response.json({ id: 'O1', links: [{ rel: 'payer-action', href: 'https://pay.example/O1' }] })
+  }) as typeof fetch
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    const order = await createPaypalOrder({ env: 'sandbox', clientId: 'c', secret: 's', webhookId: '' }, { reference: 'TF-9', totalAmount: 1150, currency: 'THB', payer: { name: 'Tess T', phone: '+66812345678' }, locale: 'th-TH' })
+    assert.equal(order.approveUrl, 'https://pay.example/O1')
+    assert.equal(sent.length, 2)
+    assert.ok(sent[0]!.payer)
+    assert.equal(sent[1]!.payer, undefined)
+    const experience = sent[1]!.payment_source.paypal.experience_context
+    assert.deepEqual([experience.landing_page, experience.locale, experience.user_action, experience.shipping_preference, experience.brand_name], ['GUEST_CHECKOUT', 'th-TH', 'PAY_NOW', 'NO_SHIPPING', 'Tripframe'])
+  } finally {
+    globalThis.fetch = realFetch
+    console.error = quiet
+  }
 
   assert.ok(queries.length > 0)
   console.log('mobile photographer api checks passed')
