@@ -122,6 +122,23 @@
       <h2>Contact</h2>
       <p>Questions about a booking? Email <a href="mailto:hello@tripframe.com">hello@tripframe.com</a>.</p>
     </main>
+    <script>
+      // The prices above are the build-time values. Replace them with the live ones, and keep them if the request fails.
+      fetch('/api/pricing?country=Thailand', { headers: { Accept: 'application/json' } })
+        .then(function (response) { return response.ok ? response.json() : Promise.reject(new Error('pricing')) })
+        .then(function (pricing) {
+          var symbol = pricing.currency === 'THB' ? '\u0e3f' : pricing.currency + ' '
+          pricing.tiers.forEach(function (tier) {
+            var item = document.querySelector('#prices li[data-service="' + tier.id + '"]')
+            if (!item || !(tier.firstHourPrice > 0) || !(tier.extraHourPrice > 0)) return
+            item.replaceChildren()
+            var name = document.createElement('strong')
+            name.textContent = tier.name
+            item.append(name, ' \u2014 from ' + symbol + tier.firstHourPrice.toLocaleString('en-US') + ' first hour, +' + symbol + tier.extraHourPrice.toLocaleString('en-US') + ' per extra hour')
+          })
+        })
+        .catch(function () {})
+    </script>
     <footer>
       <a href="/">Back to Tripframe</a> · <a href="/customers/">Travelers</a> · <a href="/terms/">Terms</a> · <a href="/refunds/">Refunds</a> · <a href="/privacy/">Privacy</a>
     </footer>
