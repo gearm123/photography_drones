@@ -3,6 +3,7 @@ import { serviceOptions } from '../lib/leadRules.ts'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
 import { PhotographerAdmin } from './PhotographerAdmin.tsx'
+import { PricingAdmin } from './PricingAdmin.tsx'
 
 type TravelerLead = {
   id: string
@@ -248,10 +249,10 @@ function LeadLists({
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
-  const [tab, setTab] = useState<'photographers' | 'bookings'>('photographers')
+  const [tab, setTab] = useState<'photographers' | 'bookings' | 'pricing'>('photographers')
   const tabs = (
     <div className="mt-10 flex gap-2" role="group" aria-label="Admin sections">
-      {(['photographers', 'bookings'] as const).map((value) => (
+      {(['photographers', 'bookings', 'pricing'] as const).map((value) => (
         <button
           key={value}
           type="button"
@@ -264,6 +265,16 @@ function LeadLists({
       ))}
     </div>
   )
+  if (tab === 'pricing') {
+    return (
+      <>
+        {tabs}
+        <div className="mt-12">
+          <PricingAdmin />
+        </div>
+      </>
+    )
+  }
   if (tab === 'bookings') {
     return (
       <>

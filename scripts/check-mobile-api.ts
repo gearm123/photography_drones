@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import adminLeads from '../netlify/functions/admin-leads.ts'
 import { handlePublicPhotographers, type QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
-import { bookingTotal, publicPricing } from '../src/lib/pricing.ts'
+import { bookingTotal, clearPricingCache, defaultPricing, loadPricing, pricingWarnings, publicPricing, toPublicPricing, validatePricing } from '../src/lib/pricing.ts'
 import { profileVisibility } from '../src/lib/publicPhotographer.ts'
 import { fetchPhotographer, fetchPhotographers, PhotographerApiError } from '../src/mobile/photographerApi.ts'
 
@@ -31,6 +31,26 @@ assert.deepEqual(
 assert.equal(JSON.stringify(tiers).includes('pay'), false)
 assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 1)), [1150, 2000, 3000])
 assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 3)), [2350, 4000, 6000])
+
+assert.equal(JSON.stringify(toPublicPricing(defaultPricing)).includes('payFirstHour'), false)
+assert.equal(validatePricing(defaultPricing).ok, true)
+assert.equal(validatePricing({ ...defaultPricing, minHours: 5 }).ok, false)
+assert.equal(validatePricing({ ...defaultPricing, tiers: defaultPricing.tiers.map((t) => ({ ...t, extraHourPrice: t.firstHourPrice + 1 })) }).ok, false)
+assert.equal(validatePricing({ ...defaultPricing, tiers: defaultPricing.tiers.map((t) => ({ ...t, payFirstHour: 1.5 })) }).ok, false)
+assert.deepEqual(pricingWarnings(defaultPricing), [])
+const rows = [{ country: 'Thailand', currency: 'THB', default_hours: 2, min_hours: 1, max_hours: 8, active: true, tiers: JSON.stringify(defaultPricing.tiers.map((t) => ({ ...t, firstHourPrice: t.firstHourPrice + 50 }))) }]
+let reads = 0
+const pricingDb: QueryDatabase = { async sql() { reads += 1; return rows } }
+clearPricingCache()
+assert.equal((await loadPricing(pricingDb, 'Thailand')).tiers[0]?.firstHourPrice, 1200)
+await loadPricing(pricingDb, 'thailand')
+assert.equal(reads, 1)
+const noRows: QueryDatabase = { async sql() { return [] } }
+const failing: QueryDatabase = { async sql() { throw new Error('down') } }
+clearPricingCache()
+assert.equal((await loadPricing(noRows, 'Fiji')).tiers[0]?.firstHourPrice, 1150)
+assert.equal((await loadPricing(failing, 'Fiji2')).tiers[0]?.firstHourPrice, 1150)
+clearPricingCache()
 
 const pending = profileVisibility(privateLead)
 assert.equal(pending.publish, false)

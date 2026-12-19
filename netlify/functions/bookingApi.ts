@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { submitBookingForm, type BookingNotice } from '../../src/lib/netlifyForm.ts'
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import { paymentProviderName } from '../../src/lib/paymentLinks.ts'
-import { bookingTotal, publicPricing, serviceTierNames } from '../../src/lib/pricing.ts'
+import { bookingTotal, loadPricing, serviceTierNames, toPublicPricing } from '../../src/lib/pricing.ts'
 import { toPublicPhotographer } from '../../src/lib/publicPhotographer.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { EXPO_PUSH_TOKEN } from '../../src/lib/expoPush.ts'
@@ -62,7 +62,7 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
     const photographer = row ? toPublicPhotographer(row) : null
     if (!photographer) fields.photographerId = 'That photographer is not available.'
 
-    const pricing = publicPricing(photographer?.country ?? '')
+    const pricing = toPublicPricing(await loadPricing(db, photographer?.country ?? ''))
     const tier = pricing.tiers.find((item) => item.id === body.service)
     if (!tier || (photographer && !photographer.services.includes(tier.id))) {
       fields.service = 'Choose a service this photographer offers.'

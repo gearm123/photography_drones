@@ -1,10 +1,11 @@
 import type { Config } from '@netlify/functions'
-import { publicPricing } from '../../src/lib/pricing.ts'
+import { loadPricing, toPublicPricing } from '../../src/lib/pricing.ts'
 import { publicJson } from '../../src/lib/publicPhotographerApi.ts'
+import { database } from './leadHttp.ts'
 
-export default function handler(req: Request): Response {
+export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'GET') return publicJson(405, { error: 'Method not allowed.' })
-  return publicJson(200, publicPricing(new URL(req.url).searchParams.get('country') ?? ''))
+  return publicJson(200, toPublicPricing(await loadPricing(database(), new URL(req.url).searchParams.get('country') ?? '')))
 }
 
 export const config: Config = {
