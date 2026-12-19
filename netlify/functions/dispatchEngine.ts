@@ -111,6 +111,8 @@ export type Payments = {
   capture(bookingId: string, amount?: number): Promise<void>
   void(bookingId: string): Promise<void>
   noShowFee(booking: BookingRec): Promise<number>
+  /** Records the photographer's earnings for a finished booking. */
+  ledger(bookingId: string, kind: 'job' | 'no_show'): Promise<void>
 }
 
 export type Deps = { store: Store; messenger: Messenger; payments: Payments; now: () => number }
@@ -335,13 +337,28 @@ export async function customerNoShow(d: Deps, bookingId: string): Promise<{ ok: 
   if (fee > 0) await d.payments.capture(booking.id, fee)
   else await d.payments.void(booking.id)
   const moved = await move(d, bookingId, 'completed_no_show')
-  if (moved) await notifyStatus(d, moved, 'completed_no_show')
+  if (moved) {
+    await earn(d, moved, 'no_show')
+    await notifyStatus(d, moved, 'completed_no_show')
+  }
   return moved ? { ok: true, fee } : { ok: false, error: 'not_allowed' }
+}
+
+/** A failed ledger entry never blocks the job; it is raised to admin, who can fix it. */
+async function earn(d: Deps, booking: BookingRec, kind: 'job' | 'no_show'): Promise<void> {
+  try {
+    await d.payments.ledger(booking.id, kind)
+  } catch (error) {
+    await d.messenger.alertAdmin(`Earnings entry failed for ${booking.reference}`, error instanceof Error ? error.message : 'unknown error')
+  }
 }
 
 export async function completeBooking(d: Deps, bookingId: string): Promise<boolean> {
   const booking = await move(d, bookingId, 'completed')
-  if (booking) await notifyStatus(d, booking, 'completed')
+  if (booking) {
+    await earn(d, booking, 'job')
+    await notifyStatus(d, booking, 'completed')
+  }
   return Boolean(booking)
 }
 

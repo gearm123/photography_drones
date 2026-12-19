@@ -3,6 +3,7 @@ import { sendBookingPush } from '../../src/lib/expoPush.ts'
 import { loadPricing, noShowFee } from '../../src/lib/pricing.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { captureBooking, voidBooking } from './bookingPayments.ts'
+import { recordLedger } from './earnings.ts'
 import type { BookingRec, Candidate, Deps, Messenger, Offer, Payments, Reliability, Store } from './dispatchEngine.ts'
 
 type Row = Record<string, unknown>
@@ -219,6 +220,9 @@ export function sqlPayments(db: QueryDatabase): Payments {
     async noShowFee(booking) {
       const total = Number(rows(await db.sql`SELECT total_amount FROM bookings WHERE id = ${Number(booking.id)}`)[0]?.total_amount ?? 0)
       return Math.min(noShowFee(await loadPricing(db, booking.country ?? ''), booking.service), total)
+    },
+    async ledger(bookingId, kind) {
+      await recordLedger(db, bookingId, kind)
     },
   }
 }

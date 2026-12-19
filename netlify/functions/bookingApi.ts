@@ -12,6 +12,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { EXPO_PUSH_TOKEN, sendBookingPush } from '../../src/lib/expoPush.ts'
 import { airwallexCheckout } from './airwallex.ts'
 import { cancelQuote, settleCancellation } from './bookingPayments.ts'
+import { updatePhotographerRating } from './earnings.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paypalReturnUrl } from './paypal.ts'
 import { paymentProvider } from './paymentProvider.ts'
@@ -146,6 +147,34 @@ export async function readBooking(req: Request, db: QueryDatabase): Promise<Resp
     return booking ? json(200, summary(booking, new URL(req.url).origin)) : notFound()
   } catch (error) {
     return saveFailed('booking lookup', error)
+  }
+}
+
+/** The customer rates a completed booking once, 1 to 5 stars and an optional comment. */
+export async function rateBooking(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const rating = parsed.body.rating
+  if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return json(400, { error: 'Choose 1 to 5 stars.', fields: { rating: 'Choose 1 to 5 stars.' } })
+  }
+  const comment = typeof parsed.body.comment === 'string' ? parsed.body.comment.trim().replace(/[<>]/g, '') : ''
+  if (comment.length > 1000) return json(400, { error: 'Use 1000 characters or fewer.', fields: { comment: 'Use 1000 characters or fewer.' } })
+  try {
+    const booking = await findBooking(req, db, 1)
+    if (!booking) return notFound()
+    if (booking.status !== 'completed' || booking.assigned_photographer_id == null) return json(409, { error: 'You can rate a booking once it is completed.' })
+    // The condition makes a second rating change nothing.
+    const saved = await db.sql`
+      UPDATE bookings SET rating = ${rating}, rating_comment = ${comment || null}, rated_at = now(), updated_at = now()
+      WHERE id = ${Number(booking.id)} AND rating IS NULL
+      RETURNING id
+    `
+    if (rows(saved).length === 0) return json(409, { error: 'This booking was already rated.' })
+    await updatePhotographerRating(db, String(booking.assigned_photographer_id))
+    return json(200, { ok: true })
+  } catch (error) {
+    return saveFailed('booking rating', error)
   }
 }
 

@@ -73,12 +73,19 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
     },
     pay: (booking) => payFor(booking),
     async earnings(photographerId): Promise<Earnings> {
-      const done = rows(await db.sql`
-        SELECT reference, country, service, hours FROM bookings
-        WHERE assigned_photographer_id = ${Number(photographerId)} AND status = 'completed' ORDER BY updated_at DESC LIMIT 200
+      const id = Number(photographerId)
+      const open = rows(await db.sql`
+        SELECT l.pay, l.currency, b.reference FROM photographer_ledger l JOIN bookings b ON b.id = l.booking_id
+        WHERE l.photographer_id = ${id} AND l.payout_id IS NULL ORDER BY l.id DESC
       `)
-      const paid = await Promise.all(done.map(async (row) => ({ reference: text(row.reference), ...(await payFor({ country: row.country == null ? null : text(row.country), service: text(row.service), hours: Number(row.hours) })) })))
-      return { total: paid.reduce((sum, item) => sum + item.amount, 0), count: paid.length, currency: paid[0]?.currency ?? 'THB', recent: paid.slice(0, 5).map((item) => ({ reference: item.reference, amount: item.amount })) }
+      const last = rows(await db.sql`SELECT amount, reference, paid_on FROM photographer_payouts WHERE photographer_id = ${id} ORDER BY id DESC LIMIT 1`)[0]
+      return {
+        unpaid: open.reduce((sum, row) => sum + Number(row.pay), 0),
+        unpaidJobs: open.length,
+        currency: text(open[0]?.currency ?? 'THB'),
+        lastPayout: last ? { amount: Number(last.amount), paidOn: last.paid_on instanceof Date ? last.paid_on.toISOString().slice(0, 10) : text(last.paid_on).slice(0, 10), reference: text(last.reference) } : null,
+        recent: open.slice(0, 5).map((row) => ({ reference: text(row.reference), amount: Number(row.pay) })),
+      }
     },
     async dueReminders(now) {
       const found = rows(await db.sql`

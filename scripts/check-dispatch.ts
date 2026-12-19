@@ -23,7 +23,7 @@ const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
 
 function world(bookings: BookingRec[], people: Candidate[], options: { linked?: (c: Candidate) => boolean; captureFails?: boolean } = {}) {
   const store = { bookings: new Map(bookings.map((b) => [b.id, b])), offers: [] as Offer[], people }
-  const log = { sent: [] as string[], assignments: [] as { to: string; text: string }[], taken: [] as string[], customer: [] as string[], admin: [] as string[], captured: [] as (number | undefined)[], voided: 0 }
+  const log = { sent: [] as string[], assignments: [] as { to: string; text: string }[], taken: [] as string[], customer: [] as string[], admin: [] as string[], captured: [] as (number | undefined)[], voided: 0, ledger: [] as string[] }
   const api: Store = {
     async booking(id) { const b = store.bookings.get(id); return b ? { ...b } : null },
     async update(id, patch, whileStatus) {
@@ -77,6 +77,7 @@ function world(bookings: BookingRec[], people: Candidate[], options: { linked?: 
     },
     async void() { log.voided += 1 },
     async noShowFee() { return 1500 },
+    async ledger(id, kind) { log.ledger.push(`${id}:${kind}`) },
   }
   const deps: Deps = { store: api, messenger, payments, now: () => clock }
   return { store, log, deps }
@@ -174,7 +175,9 @@ assert.deepEqual(w.log.captured, [undefined], 'the full amount is captured')
 assert.equal(w.store.bookings.get('1')!.status, 'in_progress')
 assert.equal(await completeBooking(w.deps, '1'), true)
 assert.equal(w.store.bookings.get('1')!.status, 'completed')
+assert.deepEqual(w.log.ledger, ['1:job'])
 assert.equal(await completeBooking(w.deps, '1'), false)
+assert.deepEqual(w.log.ledger, ['1:job'], 'no second entry')
 
 w = await assigned()
 await enRoute(w.deps, '1')
@@ -211,6 +214,7 @@ clock += MIN
 assert.deepEqual(await customerNoShow(w.deps, '1'), { ok: true, fee: 1500 })
 assert.deepEqual(w.log.captured, [1500])
 assert.equal(w.store.bookings.get('1')!.status, 'completed_no_show')
+assert.deepEqual(w.log.ledger, ['1:no_show'])
 
 w = await assigned()
 await enRoute(w.deps, '1')

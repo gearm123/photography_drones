@@ -23,7 +23,7 @@ const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
 
 function world(bookings: BookingRec[], people: Candidate[], options: { linked?: (c: Candidate) => boolean; captureFails?: boolean } = {}) {
   const store = { bookings: new Map(bookings.map((b) => [b.id, b])), offers: [] as Offer[], people }
-  const log = { sent: [] as string[], assignments: [] as { to: string; text: string }[], taken: [] as string[], customer: [] as string[], admin: [] as string[], captured: [] as (number | undefined)[], voided: 0 }
+  const log = { sent: [] as string[], assignments: [] as { to: string; text: string }[], taken: [] as string[], customer: [] as string[], admin: [] as string[], captured: [] as (number | undefined)[], voided: 0, ledger: [] as string[] }
   const api: Store = {
     async booking(id) { const b = store.bookings.get(id); return b ? { ...b } : null },
     async update(id, patch, whileStatus) {
@@ -77,6 +77,7 @@ function world(bookings: BookingRec[], people: Candidate[], options: { linked?: 
     },
     async void() { log.voided += 1 },
     async noShowFee() { return 1500 },
+    async ledger(id, kind) { log.ledger.push(`${id}:${kind}`) },
   }
   const deps: Deps = { store: api, messenger, payments, now: () => clock }
   return { store, log, deps }
@@ -109,7 +110,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     async setState(user, value) { if (value === null) state.delete(user); else state.set(user, value) },
     async jobs(id) { return jobsOf().filter((job) => job.assignedPhotographerId === id && ['assigned', 'en_route', 'in_progress'].includes(job.status)) },
     async pay() { return { amount: 2600, currency: 'THB' } },
-    async earnings() { return { total: 5200, count: 2, currency: 'THB', recent: [{ reference: 'TF-1', amount: 2600 }, { reference: 'TF-2', amount: 2600 }] } },
+    async earnings() { return { unpaid: 5200, unpaidJobs: 2, currency: 'THB', lastPayout: { amount: 3000, paidOn: '2026-12-01', reference: 'PP-77' }, recent: [{ reference: 'TF-1', amount: 2600 }, { reference: 'TF-2', amount: 2600 }] } },
     async dueReminders(now) {
       return jobsOf().filter((job) => job.mode === 'scheduled' && job.status === 'assigned' && !reminded.includes(job.id) && job.startAt.getTime() > now && job.startAt.getTime() <= now + 2 * HOUR)
         .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user! }))
@@ -205,7 +206,7 @@ people[1]!.user = 'UBO'
 await send(ctx, [tap('UADA', 'a=menu&m=available')])
 assert.equal(lineStore.available.get('1'), true)
 await send(ctx, [tap('UADA', 'a=menu&m=earnings')])
-assert.ok(lastReply().includes('5200 THB') && lastReply().includes('TF-1'))
+assert.ok(lastReply().includes('Unpaid balance: 5200 THB (2 jobs)') && lastReply().includes('Last payout: 3000 THB on 2026-12-01 (PP-77)') && lastReply().includes('TF-1'))
 
 // Offers are pushed to linked photographers as Flex; the PIN is never in them.
 candidates[0]!.channel = 'UADA'

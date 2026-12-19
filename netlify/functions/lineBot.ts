@@ -9,7 +9,14 @@ import { lineSignatureIsValid, type LineApi, type LineMessage } from './line.ts'
 import { both, jobFlex, offerFlex, shareLocationReply, text, withQuickReply, type Pay } from './lineFlex.ts'
 
 export type Person = { id: string; name: string }
-export type Earnings = { total: number; count: number; currency: string; recent: { reference: string; amount: number }[] }
+export type Earnings = {
+  /** Earned and not yet paid out. */
+  unpaid: number
+  unpaidJobs: number
+  currency: string
+  lastPayout: { amount: number; paidOn: string; reference: string } | null
+  recent: { reference: string; amount: number }[]
+}
 
 export type LineStore = {
   /** True the first time an event id is seen, false for a redelivery. */
@@ -186,7 +193,14 @@ async function handleMenu(ctx: BotContext, person: Person, menu: string): Promis
   }
   const earnings = await ctx.store.earnings(person.id)
   const lines = earnings.recent.map((item) => `${item.reference}: ${item.amount} ${earnings.currency}`).join('\n')
-  return [text(`${both('Your earnings', 'รายได้ของคุณ')}\n${earnings.total} ${earnings.currency} · ${earnings.count} ${both('jobs', 'งาน').replace('\n', ' / ')}${lines ? `\n\n${lines}` : ''}`)]
+  const last = earnings.lastPayout
+    ? both(`Last payout: ${earnings.lastPayout.amount} ${earnings.currency} on ${earnings.lastPayout.paidOn} (${earnings.lastPayout.reference})`, `โอนครั้งล่าสุด: ${earnings.lastPayout.amount} ${earnings.currency} เมื่อ ${earnings.lastPayout.paidOn} (${earnings.lastPayout.reference})`)
+    : both('No payouts yet.', 'ยังไม่มีการโอนเงิน')
+  return [
+    text(
+      `${both('Your earnings', 'รายได้ของคุณ')}\n${both(`Unpaid balance: ${earnings.unpaid} ${earnings.currency} (${earnings.unpaidJobs} jobs)`, `ยอดค้างจ่าย: ${earnings.unpaid} ${earnings.currency} (${earnings.unpaidJobs} งาน)`)}\n${last}${lines ? `\n\n${lines}` : ''}`,
+    ),
+  ]
 }
 
 /** The booking, only when it is assigned to this photographer. */
@@ -258,4 +272,18 @@ async function enterPin(ctx: BotContext, person: Person, bookingId: string, pin:
   if (result.error === 'locked') return [text(both('Too many wrong PINs. Support has been alerted.', 'ใส่ PIN ผิดหลายครั้ง ทีมงานได้รับแจ้งแล้ว'))]
   if (result.error === 'payment_issue') return [text(both("We couldn't confirm the payment yet. Support is sorting it out; please wait.", 'ยังยืนยันการชำระเงินไม่ได้ ทีมงานกำลังตรวจสอบ กรุณารอสักครู่'))]
   return [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
+}
+
+/** The LINE receipt a photographer gets when an admin marks a payout paid. */
+export async function sendPayoutReceipt(
+  line: LineApi,
+  userId: string,
+  payout: { amount: number; currency: string; reference: string; paidOn: string; jobs: number; methodLabel: string },
+): Promise<void> {
+  const via = payout.methodLabel ? ` · ${payout.methodLabel}` : ''
+  await line.push(userId, [
+    text(
+      `${both('Payout sent', 'โอนเงินแล้ว')}\n${payout.amount} ${payout.currency} · ${payout.jobs} ${both('jobs', 'งาน').replace('\n', ' / ')}${via}\n${both(`Date: ${payout.paidOn}`, `วันที่: ${payout.paidOn}`)}\n${both(`Reference: ${payout.reference}`, `เลขอ้างอิง: ${payout.reference}`)}`,
+    ),
+  ])
 }
