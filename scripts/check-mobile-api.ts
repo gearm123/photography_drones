@@ -4,7 +4,9 @@ import adminLeads from '../netlify/functions/admin-leads.ts'
 import { cancelBooking, cancelPreview, createBooking, readBooking } from '../netlify/functions/bookingApi.ts'
 import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
-import { regionFor } from '../src/lib/regions.ts'
+import { launchRegions, regionById, regionByIdOrName, regionFor } from '../src/lib/regions.ts'
+import { placeOf } from '../src/lib/publicPlace.ts'
+import { route as bookingRoute } from '../netlify/functions/booking.ts'
 import { scheduledStart } from '../src/lib/bookingRequest.ts'
 import { handlePublicPhotographers, type QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
 import { lateCancelFee, noShowFee, bookingTotal, clearPricingCache, defaultPricing, loadPricing, pricingWarnings, publicPricing, toPublicPricing, validatePricing } from '../src/lib/pricing.ts'
@@ -328,6 +330,42 @@ try {
   const adminBody = await admin.text()
   assert.equal(adminBody.includes('secret@example.com'), false)
   assert.equal(adminBody.includes('Ada Lens'), false)
+
+  // Launch regions: ids, derivation within 80 km, country for pricing, and the photographer's location text.
+  const hub = { 'koh-samui': [9.512, 100.0136], 'koh-phangan': [9.739, 100.014], 'koh-tao': [10.0956, 99.8404] } as const
+  for (const [id, [lat, lng]] of Object.entries(hub)) {
+    assert.equal(regionFor(lat, lng)?.id, id, `${id} from its centre`)
+    assert.equal(regionFor(lat + 0.05, lng - 0.05)?.id, id, `${id} from a few km away`)
+    assert.equal(regionById(id)?.country, 'Thailand')
+    assert.equal(regionByIdOrName(regionById(id)!.name)?.id, id)
+    // The region name is what dispatch matches against the photographer's place.
+    assert.equal(placeOf(regionById(id)!.name).region, regionById(id)!.name)
+  }
+  assert.equal(regionFor(9.55, 100.03)?.id, 'koh-samui', 'Chaweng')
+  assert.equal(regionFor(9.75, 100.03)?.id, 'koh-phangan', 'Thong Sala side of Phangan')
+  assert.equal(regionFor(10.09, 99.83)?.id, 'koh-tao', 'Sairee')
+  assert.equal(regionFor(11.5, 99.0), null, 'more than 80 km from every region')
+  for (const place of ['Koh Samui', 'Chaweng', 'Lamai', 'Bophut', 'Maenam', 'Choeng Mon']) assert.equal(placeOf(place).region, 'Koh Samui', place)
+  assert.equal(placeOf('Koh Phangan').region, 'Koh Phangan')
+  assert.equal(placeOf('Koh Tao').region, 'Koh Tao')
+  assert.ok(launchRegions.every((item) => regionById(item.id) === item))
+  assert.equal(toPublicPricing(await loadPricing(pricingDb, 'Thailand')).currency, 'THB')
+
+  // ?region= takes a name or an id.
+  const listedBy = async (query: string) => ((await (await handlePublicPhotographers(new Request(`http://x/api/photographers?region=${query}`), db)).json()) as { photographers: { name: string }[] }).photographers.map((item) => item.name)
+  assert.deepEqual(await listedBy('koh-samui'), ['Ada Lens'])
+  assert.deepEqual(await listedBy('Koh%20Samui'), ['Ada Lens'])
+  assert.deepEqual(await listedBy('koh-tao'), ['Cia Frame'])
+  assert.deepEqual(await listedBy('Koh%20Tao'), ['Cia Frame'])
+  assert.deepEqual(await listedBy('koh-phangan'), [])
+
+  // POST /api/bookings/lookup must reach the lookup, not the /:id route (which answers 405).
+  const lookup = await bookingRoute(
+    new Request('http://x/api/bookings/lookup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reference: 'TF-1', phone: '12' }) }),
+    () => ({ async sql() { throw new Error('bad input must not reach the database') } }),
+  )
+  assert.equal(lookup.status, 404)
+  assert.equal(((await lookup.json()) as { error: string }).error, 'Booking not found.')
 
   assert.ok(queries.length > 0)
   console.log('mobile photographer api checks passed')

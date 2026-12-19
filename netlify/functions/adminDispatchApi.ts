@@ -6,6 +6,7 @@ import {
 } from './dispatchEngine.ts'
 import { configuredDeps, sqlLineStore } from './lineStore.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
+import { launchRegions } from '../../src/lib/regions.ts'
 import { paypalSettings } from './paypal.ts'
 
 type Row = Record<string, unknown>
@@ -55,6 +56,9 @@ export async function listDispatch(db: QueryDatabase, deps: Deps = configuredDep
         assignedPhotographer: row.assigned_photographer_id == null ? null : { id: text(row.assigned_photographer_id), name: text(row.photographer_name) },
         etaMinutes: row.eta_minutes == null ? null : Number(row.eta_minutes),
         checkedInAt: iso(row.checked_in_at),
+        checkInUnverified: row.checkin_unverified === true,
+        rating: row.rating == null ? null : Number(row.rating),
+        ratingComment: row.rating_comment == null ? null : text(row.rating_comment),
         pinAttempts: Number(row.pin_attempts ?? 0),
         capturedAmount: Number(row.captured_amount ?? 0),
         refundedAmount: Number(row.refunded_amount ?? 0),
@@ -103,9 +107,10 @@ export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps
       case 'simulate_decline':
         return pending && (await declineOffer(deps, pending.id)) ? json(200, { ok: true }) : fail('There is no open offer to decline.')
       case 'simulate_checkin': {
-        if (booking.lat == null || booking.lng == null) return fail('This booking has no coordinates to check in at.')
+        // Without booking coordinates the check-in is accepted and flagged as unverified.
+        const spot = booking.lat != null && booking.lng != null ? { lat: booking.lat, lng: booking.lng } : (launchRegions.find((item) => item.name === booking.regionName) ?? launchRegions[0]!)
         if (booking.status === 'assigned') await enRoute(deps, id)
-        const result = await photographerAtLocation(deps, id, booking.lat, booking.lng)
+        const result = await photographerAtLocation(deps, id, spot.lat, spot.lng)
         return result.within ? json(200, { ok: true }) : fail('The check-in was not recorded. The booking must be assigned or en route.')
       }
       case 'simulate_pin': {
@@ -140,8 +145,22 @@ export async function listPhotographerDispatch(db: QueryDatabase): Promise<Respo
       LEFT JOIN photographer_availability av ON av.photographer_id = l.id
       LEFT JOIN photographer_reliability r ON r.photographer_id = l.id
     `)
+    const given = rows(await db.sql`
+      SELECT assigned_photographer_id AS id, reference, rating, rating_comment, rated_at FROM bookings
+      WHERE rating IS NOT NULL AND assigned_photographer_id IS NOT NULL ORDER BY rated_at DESC NULLS LAST, id DESC
+    `)
+    const ratingsOf = (id: string) => {
+      const mine = given.filter((row) => text(row.id) === id)
+      const average = mine.length === 0 ? null : Math.round((mine.reduce((sum, row) => sum + Number(row.rating), 0) / mine.length) * 10) / 10
+      return {
+        ratingAverage: average,
+        ratingCount: mine.length,
+        latestRatings: mine.slice(0, 5).map((row) => ({ reference: text(row.reference), rating: Number(row.rating), comment: row.rating_comment == null ? null : text(row.rating_comment), ratedAt: iso(row.rated_at) })),
+      }
+    }
     return json(200, {
       photographers: found.map((row) => ({
+        ...ratingsOf(text(row.id)),
         id: text(row.id), available: row.available === true, lineLinked: row.line_linked === true, accepted: Number(row.accepted), declined: Number(row.declined), ignored: Number(row.ignored),
         cancelledAfterAccept: Number(row.cancelled_after_accept), noShowByPhotographer: Number(row.no_show_by_photographer),
       })),

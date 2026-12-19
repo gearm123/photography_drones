@@ -186,6 +186,8 @@ function toAdminBooking(row: Row): AdminBooking {
     reviewNote: text(row.review_note),
     capturedAmount: Number(row.captured_amount ?? 0),
     refundedAmount: Number(row.refunded_amount ?? 0),
+    rating: row.rating == null ? null : Number(row.rating),
+    ratingComment: text(row.rating_comment),
     customerLink: customerBookingUrl({ id: row.id, customer_token: row.customer_token }, process.env.BOOKING_SITE_URL),
   }
 }

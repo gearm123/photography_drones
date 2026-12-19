@@ -108,7 +108,8 @@ export function DispatchAdmin() {
                       <Field label="Photographer">
                         {booking.assignedPhotographer ? `${booking.assignedPhotographer.name}${booking.etaMinutes ? `, ETA ${booking.etaMinutes} min` : ''}` : 'None'}
                       </Field>
-                      <Field label="Check-in">{booking.checkedInAt ? when(booking.checkedInAt) : 'Not yet'}</Field>
+                      <Field label="Check-in">{booking.checkedInAt ? `${when(booking.checkedInAt)}${booking.checkInUnverified ? ' · unverified location' : ''}` : 'Not yet'}</Field>
+                      {booking.rating !== null ? <Field label="Customer rating">{`${booking.rating}/5${booking.ratingComment ? ` · “${booking.ratingComment}”` : ''}`}</Field> : null}
                       <Field label="PIN attempts">{booking.pinAttempts} of 5</Field>
                     </dl>
                     <Offers booking={booking} />
@@ -308,6 +309,18 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
           <p className="mt-2 text-muted">
             Accepted {info.accepted} · Declined {info.declined} · Ignored {info.ignored} · Cancelled after accepting {info.cancelledAfterAccept} · Photographer no-shows {info.noShowByPhotographer}
           </p>
+          <p className="mt-2">
+            Customer rating: {info.ratingAverage === null ? 'none yet' : `${info.ratingAverage} / 5 from ${info.ratingCount} ${info.ratingCount === 1 ? 'rating' : 'ratings'}`}
+          </p>
+          {info.latestRatings.length > 0 ? (
+            <ul className="mt-2 space-y-1 text-muted">
+              {info.latestRatings.map((item) => (
+                <li key={item.reference}>
+                  {item.reference} · {item.ratedAt ? when(item.ratedAt) : ''} · {item.rating}/5{item.comment ? ` · “${item.comment}”` : ''}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </>
       ) : error ? null : (
         <p className="mt-2 text-muted">Loading…</p>

@@ -43,6 +43,10 @@ export type DispatchBooking = {
   assignedPhotographer: { id: string; name: string } | null
   etaMinutes: number | null
   checkedInAt: string | null
+  /** The check-in had no booking coordinates to compare with. */
+  checkInUnverified: boolean
+  rating: number | null
+  ratingComment: string | null
   pinAttempts: number
   capturedAmount: number
   refundedAmount: number
@@ -60,4 +64,7 @@ export type PhotographerDispatch = {
   ignored: number
   cancelledAfterAccept: number
   noShowByPhotographer: number
+  ratingAverage: number | null
+  ratingCount: number
+  latestRatings: { reference: string; rating: number; comment: string | null; ratedAt: string | null }[]
 }

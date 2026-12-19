@@ -28,3 +28,5 @@ tmp-images
 *.njsproj
 *.sln
 *.sw?
+
+leads/

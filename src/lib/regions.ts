@@ -14,9 +14,20 @@ export const MAX_REGION_KM = 80
 
 export const launchRegions: readonly Region[] = [
   { id: 'koh-samui', name: 'Koh Samui', country: 'Thailand', lat: 9.512, lng: 100.0136, timeZone: 'Asia/Bangkok', utcOffset: '+07:00' },
+  { id: 'koh-phangan', name: 'Koh Phangan', country: 'Thailand', lat: 9.739, lng: 100.014, timeZone: 'Asia/Bangkok', utcOffset: '+07:00' },
+  { id: 'koh-tao', name: 'Koh Tao', country: 'Thailand', lat: 10.0956, lng: 99.8404, timeZone: 'Asia/Bangkok', utcOffset: '+07:00' },
   { id: 'phuket', name: 'Phuket', country: 'Thailand', lat: 7.8804, lng: 98.3923, timeZone: 'Asia/Bangkok', utcOffset: '+07:00' },
   { id: 'bangkok', name: 'Bangkok', country: 'Thailand', lat: 13.7563, lng: 100.5018, timeZone: 'Asia/Bangkok', utcOffset: '+07:00' },
 ]
+
+/** Regions where a photographer with no location on file may be offered jobs, until locations are filled in. */
+export const unplacedRegionIds: readonly string[] = ['koh-samui', 'koh-phangan', 'koh-tao']
+
+/** A region by its id ("koh-samui") or its name ("Koh Samui"), or null. */
+export function regionByIdOrName(value: string): Region | null {
+  const key = value.trim().toLowerCase()
+  return launchRegions.find((region) => region.id === key || region.name.toLowerCase() === key) ?? null
+}
 
 export function regionById(id: string): Region | null {
   return launchRegions.find((region) => region.id === id) ?? null

@@ -1,7 +1,7 @@
 // The dispatch engine. It holds the rules only: storage, messaging, payment and the clock come in through Deps,
 // so every rule can be tested with in-memory fakes.
 import { canTransition } from '../../src/lib/bookingTransitions.ts'
-import { distanceKm } from '../../src/lib/regions.ts'
+import { distanceKm, launchRegions, unplacedRegionIds } from '../../src/lib/regions.ts'
 import { launchRuleForMissingLocation, placeOf } from '../../src/lib/publicPlace.ts'
 
 const MINUTE = 60_000
@@ -44,6 +44,11 @@ export type BookingRec = {
   assignedAt: Date | null
   etaMinutes: number | null
   checkedInAt: Date | null
+  /** Where the photographer shared their location when checking in. */
+  checkedInLat: number | null
+  checkedInLng: number | null
+  /** True when the booking had no coordinates, so the check-in could not be verified. */
+  checkInUnverified: boolean
   pinAttempts: number
   dispatchStartedAt: Date | null
   wave: number
@@ -122,8 +127,11 @@ export type Deps = { store: Store; messenger: Messenger; payments: Payments; now
 function regionMatches(booking: BookingRec, candidate: Candidate): boolean {
   const place = candidate.location ? placeOf(candidate.location) : launchRuleForMissingLocation()
   if (!place) return false
-  // The temporary rule: a photographer with no location is treated as being anywhere in Thailand.
-  if (place.locationMissing) return place.country === booking.country
+  // The temporary rule: a photographer with no location may take jobs in the launch regions of their country.
+  if (place.locationMissing) {
+    const region = launchRegions.find((item) => item.name.toLowerCase() === booking.regionName?.toLowerCase())
+    return Boolean(region && unplacedRegionIds.includes(region.id) && region.country === place.country && region.country === booking.country)
+  }
   return place.region?.toLowerCase() === booking.regionName?.toLowerCase()
 }
 
@@ -272,16 +280,22 @@ export async function enRoute(d: Deps, bookingId: string): Promise<boolean> {
   return Boolean(booking)
 }
 
-/** Records the first check-in made within the radius of the booking location. */
-export async function photographerAtLocation(d: Deps, bookingId: string, lat: number, lng: number): Promise<{ within: boolean; distanceMeters: number | null }> {
+/**
+ * Records the first check-in. With coordinates on the booking it must be within the radius; without them
+ * it is accepted as shared and flagged as unverified.
+ */
+export async function photographerAtLocation(d: Deps, bookingId: string, lat: number, lng: number): Promise<{ within: boolean; distanceMeters: number | null; unverified?: boolean }> {
   const booking = await d.store.booking(bookingId)
-  if (!booking || booking.lat == null || booking.lng == null || (booking.status !== 'assigned' && booking.status !== 'en_route')) {
+  if (!booking || (booking.status !== 'assigned' && booking.status !== 'en_route') || !Number.isFinite(lat) || !Number.isFinite(lng)) {
     return { within: false, distanceMeters: null }
   }
-  const distanceMeters = Math.round(distanceKm(lat, lng, booking.lat, booking.lng) * 1000)
-  const within = distanceMeters <= dispatchConfig.checkInRadiusMeters
-  if (within && !booking.checkedInAt) await d.store.update(bookingId, { checkedInAt: new Date(d.now()) }, ['assigned', 'en_route'])
-  return { within, distanceMeters }
+  const unverified = booking.lat == null || booking.lng == null
+  const distanceMeters = unverified ? null : Math.round(distanceKm(lat, lng, booking.lat!, booking.lng!) * 1000)
+  const within = unverified || distanceMeters! <= dispatchConfig.checkInRadiusMeters
+  if (within && !booking.checkedInAt) {
+    await d.store.update(bookingId, { checkedInAt: new Date(d.now()), checkedInLat: lat, checkedInLng: lng, checkInUnverified: unverified }, ['assigned', 'en_route'])
+  }
+  return { within, distanceMeters, ...(unverified ? { unverified } : {}) }
 }
 
 export type ArriveResult =
@@ -315,7 +329,8 @@ async function startShoot(d: Deps, booking: BookingRec, from: string): Promise<A
     await d.messenger.alertAdmin(`Payment issue on ${booking.reference}`, `Capture at arrival failed: ${text}`)
     return { ok: false, error: 'payment_issue' }
   }
-  const moved = await d.store.update(booking.id, { status: 'in_progress' }, [from])
+  // A correct PIN is also proof of arrival.
+  const moved = await d.store.update(booking.id, { status: 'in_progress', checkedInAt: booking.checkedInAt ?? new Date(d.now()) }, [from])
   if (moved) await notifyStatus(d, booking, 'in_progress')
   return moved ? { ok: true } : { ok: false, error: 'not_allowed' }
 }
@@ -366,7 +381,7 @@ export async function completeBooking(d: Deps, bookingId: string): Promise<boole
 
 async function unassign(d: Deps, booking: BookingRec, penalty: keyof Reliability | null): Promise<boolean> {
   if (!booking.assignedPhotographerId || !canTransition(booking.status, 'searching')) return false
-  const reset = { status: 'searching', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, pinAttempts: 0 }
+  const reset = { status: 'searching', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0 }
   if (!(await d.store.update(booking.id, reset, [booking.status]))) return false
   if (penalty) await d.store.bump(booking.assignedPhotographerId, penalty)
   await d.messenger.alertAdmin(`Photographer dropped ${booking.reference}`, `${penalty ?? 'admin re-dispatch'}: looking for another photographer.`)

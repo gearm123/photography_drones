@@ -189,6 +189,7 @@ export function BookingAdmin() {
                     {copied === booking.id ? 'Copied' : 'Copy link'}
                   </button>
                 </Item>
+                {booking.rating !== null ? <Item label="Customer rating">{`${booking.rating}/5${booking.ratingComment ? ` · “${booking.ratingComment}”` : ''}`}</Item> : null}
                 {booking.reviewNote ? <Item label="Needs review">{booking.reviewNote}</Item> : null}
                 <Item label="Created">{formatWhen(booking.createdAt)}</Item>
                 {booking.paymentLink ? (

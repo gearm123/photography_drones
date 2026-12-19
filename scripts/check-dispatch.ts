@@ -17,7 +17,7 @@ const photographer = (id: number, extra: Partial<Candidate> = {}): Candidate => 
 const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
   id: '1', reference: 'TF-4821', status: 'searching', mode: 'now', service: 'drone', hours: 2, startAt: new Date(clock), regionName: 'Koh Samui', country: 'Thailand',
   lat: 9.55, lng: 100.03, placeName: 'Chaweng Beach', notes: 'By the pier', customerName: 'Tess Traveler', customerPhone: '+66 81 234 5678', customerToken: 'tok',
-  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, pinAttempts: 0,
+  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0,
   dispatchStartedAt: null, wave: 0, adminAlertedAt: null, ...extra,
 })
 
@@ -91,6 +91,10 @@ assert.equal(isEligible(b0, photographer(1, { active: false }), messengerOf()), 
 assert.equal(isEligible(b0, photographer(1, { location: 'Phuket' }), messengerOf()), false)
 assert.equal(isEligible(b0, photographer(1, { location: 'Lamai' }), messengerOf()), true, 'Samui areas share a region')
 assert.equal(isEligible(b0, photographer(1, { location: '' }), messengerOf()), true, 'temporary unplaced rule')
+for (const name of ['Koh Phangan', 'Koh Tao']) assert.equal(isEligible({ ...b0, regionName: name }, photographer(1, { location: '' }), messengerOf()), true, `unplaced in ${name}`)
+for (const name of ['Phuket', 'Bangkok']) assert.equal(isEligible({ ...b0, regionName: name }, photographer(1, { location: '' }), messengerOf()), false, `unplaced not in ${name}`)
+assert.equal(isEligible({ ...b0, regionName: 'Koh Tao' }, photographer(1, { location: 'Koh Tao' }), messengerOf()), true)
+assert.equal(isEligible({ ...b0, regionName: 'Koh Tao' }, photographer(1, { location: 'Chaweng' }), messengerOf()), false)
 assert.equal(isEligible({ ...b0, country: 'Israel' }, photographer(1, { location: '' }), messengerOf()), false)
 assert.equal(isEligible(b0, photographer(1, { services: ['phone'] }), messengerOf()), false)
 assert.equal(isEligible(b0, photographer(1), messengerOf(false)), false)
@@ -222,6 +226,46 @@ await photographerAtLocation(w.deps, '1', 9.55, 100.03)
 clock += 20 * MIN
 await arriveBooking(w.deps, '1', '1', '7391')
 assert.deepEqual(await customerNoShow(w.deps, '1'), { ok: false, error: 'not_allowed' }, 'not after the PIN was used')
+
+// ---- No-GPS bookings: check-in is accepted, flagged unverified ----
+w = await assigned({}, { lat: null, lng: null })
+await enRoute(w.deps, '1')
+const shared = await photographerAtLocation(w.deps, '1', 9.6, 100.1)
+assert.deepEqual(shared, { within: true, distanceMeters: null, unverified: true })
+const noGps = w.store.bookings.get('1')!
+assert.ok(noGps.checkedInAt)
+assert.deepEqual([noGps.checkedInLat, noGps.checkedInLng, noGps.checkInUnverified], [9.6, 100.1, true])
+clock += 14 * MIN
+assert.deepEqual(await customerNoShow(w.deps, '1'), { ok: false, error: 'too_early' })
+clock += MIN
+assert.deepEqual(await customerNoShow(w.deps, '1'), { ok: true, fee: 1500 }, 'customer no-show works like GPS bookings')
+assert.equal(w.store.bookings.get('1')!.status, 'completed_no_show')
+// A GPS booking is still verified and keeps its distance check.
+w = await assigned()
+await enRoute(w.deps, '1')
+assert.equal((await photographerAtLocation(w.deps, '1', 9.6, 100.1)).within, false)
+await photographerAtLocation(w.deps, '1', 9.5508, 100.03)
+assert.equal(w.store.bookings.get('1')!.checkInUnverified, false)
+
+// Photographer no-show: a check-in or a correct PIN counts as arrival, even without GPS.
+w = await assigned({}, { lat: null, lng: null })
+await enRoute(w.deps, '1')
+await photographerAtLocation(w.deps, '1', 9.6, 100.1)
+clock += 3 * HOUR
+await tick(w.deps)
+assert.equal(w.store.bookings.get('1')!.status, 'en_route', 'checked in, so not a photographer no-show')
+w = await assigned({}, { lat: null, lng: null })
+await enRoute(w.deps, '1')
+assert.deepEqual(await arriveBooking(w.deps, '1', '1', '7391'), { ok: true })
+assert.ok(w.store.bookings.get('1')!.checkedInAt, 'the PIN is recorded as arrival')
+clock += 3 * HOUR
+await tick(w.deps)
+assert.equal(w.store.bookings.get('1')!.status, 'in_progress')
+w = await assigned({}, { lat: null, lng: null })
+await enRoute(w.deps, '1')
+clock += 3 * HOUR
+await tick(w.deps)
+assert.notEqual(w.store.bookings.get('1')!.assignedPhotographerId, '1', 'no check-in and no PIN is still a photographer no-show')
 
 // ---- Photographer drops out and re-dispatch ----
 w = await assigned()

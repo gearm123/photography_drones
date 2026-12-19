@@ -1,3 +1,4 @@
+import { regionByIdOrName } from './regions.ts'
 import { isServiceTier, toPublicPhotographer, type PublicPhotographer } from './publicPhotographer.ts'
 
 export type QueryDatabase = {
@@ -30,7 +31,9 @@ async function listPhotographers(db: QueryDatabase, url: URL): Promise<Response>
   const limit = readLimit(url.searchParams.get('limit'))
   if (limit === null) return publicJson(400, { error: 'Limit must be a whole number from 1 to 100.' })
 
-  const region = url.searchParams.get('region')?.trim().toLowerCase() ?? ''
+  // Accepts a region name ("Koh Samui") or id ("koh-samui").
+  const asked = url.searchParams.get('region')?.trim().toLowerCase() ?? ''
+  const region = regionByIdOrName(asked)?.name.toLowerCase() ?? asked
   // Region is derived from location, so filter after reading and apply the limit to the matches.
   const rowLimit = region ? 10_000 : limit
 

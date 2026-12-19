@@ -1,13 +1,17 @@
 import type { Config } from '@netlify/functions'
-import { cancelBooking, cancelPreview, mockAuthorize, rateBooking, readBooking, readCheckout, savePushToken } from './bookingApi.ts'
-import { database, json, withPublicCors } from './leadHttp.ts'
+import { lookupBooking, cancelBooking, cancelPreview, mockAuthorize, rateBooking, readBooking, readCheckout, savePushToken } from './bookingApi.ts'
+import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
+import { database as databaseNow, json, withPublicCors } from './leadHttp.ts'
 
 export default function handler(req: Request): Promise<Response> {
   return withPublicCors(req, () => route(req))
 }
 
-function route(req: Request): Promise<Response> {
+/** `db` is read only when a route needs it. */
+export function route(req: Request, database: () => QueryDatabase = databaseNow): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, '')
+  // "lookup" is never a booking id, even if the platform hands it to this :id route.
+  if (path.endsWith('/bookings/lookup')) return lookupBooking(req, database())
   if (path.endsWith('/push-token')) {
     return req.method === 'POST' ? savePushToken(req, database()) : Promise.resolve(json(405, { error: 'Method not allowed.' }))
   }

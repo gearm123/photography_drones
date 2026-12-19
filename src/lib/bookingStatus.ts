@@ -67,4 +67,6 @@ export type AdminBooking = {
   capturedAmount: number
   refundedAmount: number
   customerLink: string
+  rating: number | null
+  ratingComment: string
 }

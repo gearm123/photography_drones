@@ -17,7 +17,7 @@ const photographer = (id: number, extra: Partial<Candidate> = {}): Candidate => 
 const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
   id: '1', reference: 'TF-4821', status: 'searching', mode: 'now', service: 'drone', hours: 2, startAt: new Date(clock), regionName: 'Koh Samui', country: 'Thailand',
   lat: 9.55, lng: 100.03, placeName: 'Chaweng Beach', notes: 'By the pier', customerName: 'Tess Traveler', customerPhone: '+66 81 234 5678', customerToken: 'tok',
-  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, pinAttempts: 0,
+  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0,
   dispatchStartedAt: null, wave: 0, adminAlertedAt: null, ...extra,
 })
 
