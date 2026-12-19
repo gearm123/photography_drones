@@ -26,7 +26,8 @@ export const bookingActions = [
   { value: 'replace_link', label: 'Replace link', from: ['payment_pending'], to: 'payment_pending' },
   { value: 'mark_paid', label: 'Mark as paid', from: ['payment_pending', 'payment_issue'], to: 'searching' },
   { value: 'confirm', label: 'Confirm', from: ['authorized'], to: 'confirmed' },
-  { value: 'cancel', label: 'Cancel', from: ['requested', 'payment_pending', 'payment_issue', 'searching', 'assigned', 'en_route', 'no_match', 'awaiting_payment', 'authorized', 'confirmed'], to: 'cancelled' },
+  { value: 'cancel_fee', label: 'Cancel (charge fee)', from: ['assigned', 'en_route'], to: 'cancelled' },
+  { value: 'cancel', label: 'Cancel (no fee)', from: ['requested', 'payment_pending', 'payment_issue', 'searching', 'assigned', 'en_route', 'no_match', 'awaiting_payment', 'authorized', 'confirmed'], to: 'cancelled' },
   { value: 'complete', label: 'Complete', from: ['confirmed', 'in_progress'], to: 'completed' },
 ] as const satisfies readonly { value: string; label: string; from: readonly BookingStatus[]; to: BookingStatus }[]
 
@@ -63,5 +64,7 @@ export type AdminBooking = {
   meetingPoint: string
   notes: string
   reviewNote: string
+  capturedAmount: number
+  refundedAmount: number
   customerLink: string
 }

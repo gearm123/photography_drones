@@ -68,9 +68,31 @@ export function BookingAdmin() {
     setBusy('')
   }
 
+  async function refundBooking(booking: AdminBooking) {
+    const left = booking.capturedAmount - booking.refundedAmount
+    const answer = window.prompt(`Refund how much of ${left} ${booking.currency} for ${booking.reference}? Leave as is for the full amount.`, String(left))
+    if (answer === null) return
+    const amount = Number(answer)
+    setBusy(`${booking.id}:refund`)
+    setError('')
+    setFailed(null)
+    try {
+      await request(`/api/admin/bookings/${booking.id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'refund', amount }),
+      })
+    } catch (problem) {
+      setFailed({ id: booking.id, message: problem instanceof Error ? problem.message : 'The refund failed.' })
+    }
+    await load()
+    setBusy('')
+  }
+
   async function act(booking: AdminBooking, action: BookingAction) {
     const refund = booking.status === 'confirmed' ? ' This does not refund the payment.' : ''
-    if (action === 'cancel' && !window.confirm(`Cancel booking ${booking.reference} for ${booking.customerName}?${refund}`)) return
+    const fee = action === 'cancel_fee' ? ' The late-cancel fee is charged and the rest of the hold is released.' : action === 'cancel' ? ' Nothing is charged; the hold is released.' : ''
+    if ((action === 'cancel' || action === 'cancel_fee') && !window.confirm(`Cancel booking ${booking.reference} for ${booking.customerName}?${fee}${refund}`)) return
     setBusy(`${booking.id}:${action}`)
     setError('')
     setFailed(null)
@@ -202,13 +224,23 @@ export function BookingAdmin() {
                     <button
                       key={action.value}
                       type="button"
-                      className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium disabled:opacity-60 ${action.value === 'cancel' ? 'border border-clay text-clay hover:bg-sand' : 'bg-sea text-foam hover:bg-sea-deep'}`}
+                      className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium disabled:opacity-60 ${action.value === 'cancel' || action.value === 'cancel_fee' ? 'border border-clay text-clay hover:bg-sand' : 'bg-sea text-foam hover:bg-sea-deep'}`}
                       disabled={Boolean(busy)}
                       onClick={() => void act(booking, action.value)}
                     >
                       {busy === `${booking.id}:${action.value}` ? 'Saving…' : action.label}
                     </button>
                   ))}
+                {booking.capturedAmount > booking.refundedAmount ? (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center rounded-full border border-clay px-4 text-sm font-medium text-clay hover:bg-sand disabled:opacity-60"
+                    disabled={Boolean(busy)}
+                    onClick={() => void refundBooking(booking)}
+                  >
+                    {busy === `${booking.id}:refund` ? 'Refunding…' : `Refund ${booking.capturedAmount - booking.refundedAmount} ${booking.currency}`}
+                  </button>
+                ) : null}
                 {['requested', 'payment_pending', 'confirmed'].includes(booking.status) && booking.customerWhatsapp ? (
                   <a
                     href={`https://wa.me/${booking.customerWhatsapp}?text=${encodeURIComponent(whatsappMessage(booking))}`}

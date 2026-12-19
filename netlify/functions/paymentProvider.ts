@@ -7,6 +7,9 @@ export type Booking = {
   totalAmount: number
   currency: string
   paymentId: string | null
+  /** Set when the provider needs them to create the payment. */
+  reference?: string
+  returnUrl?: string
 }
 
 export type PaymentProvider = {

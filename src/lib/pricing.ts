@@ -31,6 +31,21 @@ export type PricingConfig = {
   maxHours: number
   tiers: TierConfig[]
   active: boolean
+  /** Whole units of the currency; null means the service's first-hour price. */
+  noShowFee: number | null
+  lateCancelFee: number | null
+  /** A "now" booking cancels free this long after a photographer is assigned. */
+  cancelFreeWindowNowMinutes: number
+  /** A scheduled booking cancels free until this long before it starts. */
+  cancelFreeHoursScheduled: number
+}
+
+export function noShowFee(config: PricingConfig, service: string): number {
+  return config.noShowFee ?? config.tiers.find((tier) => tier.id === service)?.firstHourPrice ?? 0
+}
+
+export function lateCancelFee(config: PricingConfig, service: string): number {
+  return config.lateCancelFee ?? config.tiers.find((tier) => tier.id === service)?.firstHourPrice ?? 0
 }
 
 /** Used when the database has no active row, and while prerendering. Matches the seeded Thailand row. */
@@ -41,6 +56,10 @@ export const defaultPricing: PricingConfig = {
   minHours: 1,
   maxHours: 8,
   active: true,
+  noShowFee: null,
+  lateCancelFee: null,
+  cancelFreeWindowNowMinutes: 5,
+  cancelFreeHoursScheduled: 24,
   tiers: [
     { id: 'phone', name: serviceTierNames.phone, firstHourPrice: 1150, extraHourPrice: 600, payFirstHour: 1000, payExtraHour: 500 },
     { id: 'camera', name: serviceTierNames.camera, firstHourPrice: 2000, extraHourPrice: 1000, payFirstHour: 1700, payExtraHour: 850 },
@@ -117,7 +136,25 @@ export function validatePricing(input: unknown): { ok: true; value: PricingConfi
       payExtraHour: payExtraHour as number,
     })
   }
-  return { ok: true, value: { country, currency, defaultHours, minHours, maxHours, tiers, active: body.active === true } }
+  const fee = (value: unknown) => (value == null ? null : whole(value, MAX_PRICE) ? value : undefined)
+  const noShow = fee(body.noShowFee)
+  const lateCancel = fee(body.lateCancelFee)
+  if (noShow === undefined || lateCancel === undefined) return { ok: false, error: 'Fees must be whole positive numbers, or empty for the first-hour price.' }
+  const windowMinutes = body.cancelFreeWindowNowMinutes ?? 5
+  const windowHours = body.cancelFreeHoursScheduled ?? 24
+  if (typeof windowMinutes !== 'number' || !Number.isInteger(windowMinutes) || windowMinutes < 0 || windowMinutes > 1440) {
+    return { ok: false, error: 'The free cancel window for "now" bookings is 0 to 1440 whole minutes.' }
+  }
+  if (typeof windowHours !== 'number' || !Number.isInteger(windowHours) || windowHours < 0 || windowHours > 72) {
+    return { ok: false, error: 'The free cancel time for scheduled bookings is 0 to 72 whole hours.' }
+  }
+  return {
+    ok: true,
+    value: {
+      country, currency, defaultHours, minHours, maxHours, tiers, active: body.active === true,
+      noShowFee: noShow, lateCancelFee: lateCancel, cancelFreeWindowNowMinutes: windowMinutes, cancelFreeHoursScheduled: windowHours,
+    },
+  }
 }
 
 /** Things worth a second look, which do not block saving. */
@@ -145,7 +182,7 @@ export async function loadPricing(db: QueryDatabase, country: string): Promise<P
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value
   try {
     const found = await db.sql`
-      SELECT country, currency, default_hours, min_hours, max_hours, tiers, active
+      SELECT country, currency, default_hours, min_hours, max_hours, tiers, active, no_show_fee, late_cancel_fee, cancel_free_window_now_minutes, cancel_free_hours_scheduled
       FROM pricing_configs
       WHERE active = true AND (lower(country) = ${key} OR lower(country) = 'thailand')
     `
@@ -158,6 +195,10 @@ export async function loadPricing(db: QueryDatabase, country: string): Promise<P
         maxHours: row.max_hours,
         tiers: typeof row.tiers === 'string' ? JSON.parse(row.tiers) : row.tiers,
         active: row.active,
+        noShowFee: row.no_show_fee,
+        lateCancelFee: row.late_cancel_fee,
+        cancelFreeWindowNowMinutes: row.cancel_free_window_now_minutes,
+        cancelFreeHoursScheduled: row.cancel_free_hours_scheduled,
       })
       return parsed.ok ? [parsed.value] : []
     })

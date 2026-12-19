@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import adminLeads from '../netlify/functions/admin-leads.ts'
-import { createBooking, readBooking } from '../netlify/functions/bookingApi.ts'
+import { cancelBooking, cancelPreview, createBooking, readBooking } from '../netlify/functions/bookingApi.ts'
+import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
 import { regionFor } from '../src/lib/regions.ts'
 import { scheduledStart } from '../src/lib/bookingRequest.ts'
 import { handlePublicPhotographers, type QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
-import { bookingTotal, clearPricingCache, defaultPricing, loadPricing, pricingWarnings, publicPricing, toPublicPricing, validatePricing } from '../src/lib/pricing.ts'
+import { lateCancelFee, noShowFee, bookingTotal, clearPricingCache, defaultPricing, loadPricing, pricingWarnings, publicPricing, toPublicPricing, validatePricing } from '../src/lib/pricing.ts'
 import { profileVisibility } from '../src/lib/publicPhotographer.ts'
 import { fetchPhotographer, fetchPhotographers, PhotographerApiError } from '../src/mobile/photographerApi.ts'
 
@@ -85,7 +86,13 @@ const bookingDb: QueryDatabase = {
       stored.push(row)
       return [row]
     }
-    if (text.includes('FROM bookings b')) return stored.map((row) => ({ ...row, ...extra }))
+    if (text.includes("SET status = 'cancelled'") && text.includes('RETURNING')) {
+      if (extra.status !== values[1]) return []
+      extra = { ...extra, status: 'cancelled' }
+      return [{ id: 1 }]
+    }
+    if (text.startsWith('UPDATE bookings')) return []
+    if (text.includes('FROM bookings b') || text.includes('SELECT * FROM bookings WHERE')) return stored.map((row) => ({ ...row, ...extra }))
     return []
   },
 }
@@ -121,6 +128,52 @@ assert.deepEqual(seen.photographer, { firstName: 'Ada', photoUrl: 'http://x/api/
 assert.equal(seen.location.placeName, 'Chaweng Beach')
 const wrong = await readBooking(new Request('http://x/api/bookings/1?token=nope'), bookingDb)
 assert.equal(wrong.status, 404)
+
+// Fees and cancelling.
+assert.equal(lateCancelFee(defaultPricing, 'drone'), 3000)
+assert.equal(noShowFee({ ...defaultPricing, noShowFee: 700 }, 'drone'), 700)
+assert.equal(validatePricing({ ...defaultPricing, lateCancelFee: 0 }).ok, false)
+assert.equal(validatePricing({ ...defaultPricing, cancelFreeHoursScheduled: 100 }).ok, false)
+const held = { status: 'assigned', mode: 'scheduled', service: 'camera', total_amount: 4000, authorization_id: 'AUTH1', created_at: new Date(), assigned_at: new Date() }
+assert.deepEqual(cancelQuote({ ...held, start_at: hoursFromNow(30) }, defaultPricing), { cancellable: true, fee: 0, free: true })
+assert.deepEqual(cancelQuote({ ...held, start_at: hoursFromNow(10) }, defaultPricing), { cancellable: true, fee: 2000, free: false })
+assert.equal(cancelQuote({ ...held, mode: 'now', assigned_at: new Date(Date.now() - 2 * 60_000) }, defaultPricing).fee, 0)
+assert.equal(cancelQuote({ ...held, mode: 'now', assigned_at: new Date(Date.now() - 9 * 60_000) }, defaultPricing).fee, 2000)
+assert.equal(cancelQuote({ ...held, status: 'searching' }, defaultPricing).fee, 0)
+assert.equal(cancelQuote({ ...held, status: 'in_progress' }, defaultPricing).cancellable, false)
+
+const customerReq = (path: string, method: string) => new Request(`http://x/api/bookings/1/${path}?token=${madeBody.customerToken}`, { method })
+extra = { status: 'in_progress' }
+assert.equal((await cancelBooking(customerReq('cancel', 'POST'), bookingDb)).status, 409)
+extra = { status: 'searching' }
+assert.equal(((await (await cancelPreview(customerReq('cancel-preview', 'GET'), bookingDb)).json()) as { fee: number }).fee, 0)
+assert.equal((await cancelBooking(customerReq('cancel', 'POST'), bookingDb)).status, 200)
+assert.equal(extra.status, 'cancelled')
+assert.equal((await cancelBooking(customerReq('cancel', 'POST'), bookingDb)).status, 409)
+
+// PayPal calls, with fetch replaced.
+process.env.PAYPAL_ENV = 'sandbox'
+process.env.PAYPAL_CLIENT_ID = 'id'
+process.env.PAYPAL_CLIENT_SECRET = 'secret'
+const calls: string[] = []
+const realFetch = globalThis.fetch
+globalThis.fetch = (async (input: unknown, init?: { body?: string }) => {
+  const url = String(input)
+  calls.push(`${url.replace('https://api-m.sandbox.paypal.com', '')} ${init?.body && url.includes('/v2/') ? init.body : ''}`.trim())
+  return new Response(JSON.stringify(url.includes('oauth2') ? { access_token: 't', expires_in: 3600 } : { id: url.includes('reauthorize') ? 'AUTH2' : 'CAP1' }), { status: 200 })
+}) as typeof fetch
+try {
+  extra = { id: 1, status: 'assigned', total_amount: 4000, currency: 'THB', authorization_id: 'AUTH1', authorized_at: new Date(Date.now() - 4 * 86_400_000), captured_amount: 2000, refunded_amount: 0 }
+  assert.equal(await captureBooking(1, 2000, bookingDb), 2000)
+  assert.deepEqual(calls.filter((call) => call.includes('/v2/')).map((call) => call.split(' ')[0]), ['/v2/payments/authorizations/AUTH1/reauthorize', '/v2/payments/authorizations/AUTH2/capture'])
+  assert.ok(calls.some((call) => call.includes('"final_capture":true') && call.includes('"value":"2000.00"')))
+  extra = { ...extra, capture_id: 'CAP1' }
+  assert.equal(await refundBooking(1, 500, bookingDb), 500)
+  await assert.rejects(() => refundBooking(1, 5000, bookingDb))
+  assert.ok(calls.some((call) => call.startsWith('/v2/payments/captures/CAP1/refund')))
+} finally {
+  globalThis.fetch = realFetch
+}
 
 const pending = profileVisibility(privateLead)
 assert.equal(pending.publish, false)

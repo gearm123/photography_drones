@@ -1,7 +1,8 @@
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { sendBookingPush } from '../../src/lib/expoPush.ts'
 import { json, saveFailed } from './leadHttp.ts'
-import { capturePaypalOrder, paypalSettings, verifyPaypalWebhook } from './paypal.ts'
+import { dispatchStart } from './dispatch.ts'
+import { authorizePaypalOrder, paypalSettings, verifyPaypalWebhook } from './paypal.ts'
 
 type Row = Record<string, unknown>
 type Resource = {
@@ -29,8 +30,9 @@ export async function paypalWebhook(req: Request, db: QueryDatabase): Promise<Re
 
     const type = event.event_type
     const resource = event.resource ?? {}
-    if (type !== 'CHECKOUT.ORDER.APPROVED' && type !== 'PAYMENT.CAPTURE.COMPLETED') return json(200, { ok: true })
-    const orderId = type === 'CHECKOUT.ORDER.APPROVED' ? resource.id : resource.supplementary_data?.related_ids?.order_id
+    // Money is only held on approval; captures are made by captureBooking, which records them itself.
+    if (type !== 'CHECKOUT.ORDER.APPROVED') return json(200, { ok: true })
+    const orderId = resource.id
     if (typeof orderId !== 'string') return json(200, { ok: true })
 
     const found = await db.sql`
@@ -40,36 +42,25 @@ export async function paypalWebhook(req: Request, db: QueryDatabase): Promise<Re
     // Answer 200 for an order that is not ours, so PayPal does not retry it.
     if (!booking) return json(200, { ok: true })
 
-    const paid = type === 'CHECKOUT.ORDER.APPROVED' ? resource.purchase_units?.[0]?.amount : resource.amount
-    const matches =
-      paid?.currency_code === String(booking.currency) &&
-      Number(paid?.value) === Number(booking.total_amount) &&
-      (type === 'CHECKOUT.ORDER.APPROVED' || resource.invoice_id == null || resource.invoice_id === booking.reference)
+    const paid = resource.purchase_units?.[0]?.amount
+    const matches = paid?.currency_code === String(booking.currency) && Number(paid?.value) === Number(booking.total_amount)
 
-    if (type === 'CHECKOUT.ORDER.APPROVED') {
-      if (booking.status !== 'payment_pending') return json(200, { ok: true })
-      if (!matches) {
-        await flag(db, booking, 'PayPal order amount or currency does not match this booking. Not captured.')
-        return json(200, { ok: true })
-      }
-      await capturePaypalOrder(settings, orderId)
-      return json(200, { ok: true })
-    }
-
+    if (booking.status !== 'payment_pending') return json(200, { ok: true })
     if (!matches) {
-      await flag(db, booking, `PayPal capture ${String(resource.id)} does not match this booking's amount or currency. Check PayPal.`)
+      await flag(db, booking, 'PayPal order amount or currency does not match this booking. Not authorized.')
       return json(200, { ok: true })
     }
+    // The same order id returns the same authorization, so a retried event is harmless.
+    const authorizationId = await authorizePaypalOrder(settings, orderId)
     // The status condition makes a repeated event change nothing and send nothing.
     const updated = await db.sql`
-      UPDATE bookings SET status = 'searching', paid_at = now(), updated_at = now()
+      UPDATE bookings SET status = 'searching', authorization_id = ${authorizationId}, authorized_at = now(), updated_at = now()
       WHERE id = ${Number(booking.id)} AND status = 'payment_pending'
       RETURNING id
     `
     if (Array.isArray(updated) && updated.length > 0) {
       await sendBookingPush(booking, 'searching')
-    } else if (!['searching', 'assigned', 'en_route', 'in_progress', 'completed', 'completed_no_show', 'confirmed'].includes(String(booking.status))) {
-      await flag(db, booking, `PayPal payment arrived while the booking was ${String(booking.status)}. Refund or reopen it manually.`)
+      await dispatchStart(String(booking.id))
     }
     return json(200, { ok: true })
   } catch (error) {

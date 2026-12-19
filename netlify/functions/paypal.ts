@@ -1,3 +1,4 @@
+import { customerBookingUrl } from '../../src/lib/bookingLink.ts'
 import type { PaymentProvider } from './paymentProvider.ts'
 
 const HOSTS = { sandbox: 'https://api-m.sandbox.paypal.com', live: 'https://api-m.paypal.com' } as const
@@ -65,7 +66,7 @@ export async function createPaypalOrder(
     s,
     '/v2/checkout/orders',
     {
-      intent: 'CAPTURE',
+      intent: 'AUTHORIZE',
       purchase_units: [
         {
           reference_id: booking.reference,
@@ -95,13 +96,66 @@ export async function createPaypalOrder(
   return { orderId: result.id, approveUrl: link.href }
 }
 
-/** Treats an order that was already captured as success, so retried webhooks stay harmless. */
-export async function capturePaypalOrder(s: Settings, orderId: string): Promise<void> {
-  const { ok, status, result } = await call(s, `/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {}, `tripframe-capture-${orderId}`)
+/** Web bookings come back to the customer's booking page; app bookings use the plain done page. */
+export function paypalReturnUrl(booking: Record<string, unknown>): string | undefined {
+  const site = process.env.BOOKING_SITE_URL?.trim()
+  return booking.source === 'web' && site ? customerBookingUrl({ id: booking.id, customer_token: booking.customer_token }, site) : undefined
+}
+
+const money = (amount: number, currency: string) => ({ currency_code: currency, value: `${amount}.00` })
+
+/** Holds the approved order's money. A retry with the same order returns the same authorization. */
+export async function authorizePaypalOrder(s: Settings, orderId: string): Promise<string> {
+  const { ok, status, result } = await call(s, `/v2/checkout/orders/${encodeURIComponent(orderId)}/authorize`, {}, `tripframe-authorize-${orderId}`)
+  if (!ok) throw failure('authorize', status, result)
+  const units = Array.isArray(result.purchase_units) ? (result.purchase_units as { payments?: { authorizations?: { id?: unknown }[] } }[]) : []
+  const id = units[0]?.payments?.authorizations?.[0]?.id
+  if (typeof id !== 'string') throw new Error('PayPal authorize returned no authorization.')
+  return id
+}
+
+/** Captures part or all of an authorization. final_capture releases whatever is left. Returns the capture id. */
+export async function capturePaypalAuthorization(s: Settings, authorizationId: string, amount: number, currency: string): Promise<string> {
+  const { ok, status, result } = await call(
+    s,
+    `/v2/payments/authorizations/${encodeURIComponent(authorizationId)}/capture`,
+    { amount: money(amount, currency), final_capture: true },
+    `tripframe-capture-${authorizationId}-${amount}`,
+  )
+  if (!ok) throw failure('capture', status, result)
+  if (typeof result.id !== 'string') throw new Error('PayPal capture returned no capture id.')
+  return result.id
+}
+
+/** Returns the new authorization id. PayPal allows this only after the 3 day honor period. */
+export async function reauthorizePaypal(s: Settings, authorizationId: string, amount: number, currency: string): Promise<string> {
+  const { ok, status, result } = await call(
+    s,
+    `/v2/payments/authorizations/${encodeURIComponent(authorizationId)}/reauthorize`,
+    { amount: money(amount, currency) },
+    `tripframe-reauth-${authorizationId}`,
+  )
+  if (!ok) throw failure('reauthorize', status, result)
+  return typeof result.id === 'string' ? result.id : authorizationId
+}
+
+/** An authorization that is already voided counts as voided. */
+export async function voidPaypalAuthorization(s: Settings, authorizationId: string): Promise<void> {
+  const { ok, status, result } = await call(s, `/v2/payments/authorizations/${encodeURIComponent(authorizationId)}/void`, {}, `tripframe-void-${authorizationId}`)
   if (ok) return
   const details = Array.isArray(result.details) ? (result.details as { issue?: string }[]) : []
-  if (details.some((item) => item.issue === 'ORDER_ALREADY_CAPTURED')) return
-  throw failure('capture', status, result)
+  if (details.some((item) => item.issue === 'AUTHORIZATION_ALREADY_VOIDED')) return
+  throw failure('void', status, result)
+}
+
+export async function refundPaypalCapture(s: Settings, captureId: string, amount: number, currency: string): Promise<void> {
+  const { ok, status, result } = await call(
+    s,
+    `/v2/payments/captures/${encodeURIComponent(captureId)}/refund`,
+    { amount: money(amount, currency) },
+    `tripframe-refund-${captureId}-${amount}`,
+  )
+  if (!ok) throw failure('refund', status, result)
 }
 
 export async function verifyPaypalWebhook(s: Settings, headers: Headers, event: unknown): Promise<boolean> {
@@ -118,12 +172,15 @@ export async function verifyPaypalWebhook(s: Settings, headers: Headers, event: 
   return ok && result.verification_status === 'SUCCESS'
 }
 
-/** Orders are created by the admin "Photographer confirmed" action, so this provider only needs to close bookings. */
+/** The order is created with the booking; the customer approves it, then the webhook authorizes it. */
 export const paypalProvider: PaymentProvider = {
   name: 'paypal',
   initialStatus: 'payment_pending',
-  async createPayment() {
-    return { paymentId: null, checkoutUrl: null }
+  async createPayment(booking) {
+    const settings = paypalSettings()
+    if (!settings || !booking.reference) throw new Error('PayPal is not configured.')
+    const order = await createPaypalOrder(settings, { reference: booking.reference, totalAmount: booking.totalAmount, currency: booking.currency }, booking.returnUrl)
+    return { paymentId: order.orderId, checkoutUrl: order.approveUrl }
   },
   async capture() {},
   async cancel() {},

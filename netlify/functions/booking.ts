@@ -1,5 +1,5 @@
 import type { Config } from '@netlify/functions'
-import { mockAuthorize, readBooking, readCheckout, savePushToken } from './bookingApi.ts'
+import { cancelBooking, cancelPreview, mockAuthorize, readBooking, readCheckout, savePushToken } from './bookingApi.ts'
 import { database, json, withPublicCors } from './leadHttp.ts'
 
 export default function handler(req: Request): Promise<Response> {
@@ -11,6 +11,8 @@ function route(req: Request): Promise<Response> {
   if (path.endsWith('/push-token')) {
     return req.method === 'POST' ? savePushToken(req, database()) : Promise.resolve(json(405, { error: 'Method not allowed.' }))
   }
+  if (path.endsWith('/cancel')) return req.method === 'POST' ? cancelBooking(req, database()) : Promise.resolve(json(405, { error: 'Method not allowed.' }))
+  if (path.endsWith('/cancel-preview')) return req.method === 'GET' ? cancelPreview(req, database()) : Promise.resolve(json(405, { error: 'Method not allowed.' }))
   const authorizing = path.endsWith('/mock-authorize')
   if (authorizing !== (req.method === 'POST')) return Promise.resolve(json(405, { error: 'Method not allowed.' }))
   if (!authorizing) return path.endsWith('/checkout') ? readCheckout(req, database()) : readBooking(req, database())
@@ -19,7 +21,7 @@ function route(req: Request): Promise<Response> {
 }
 
 export const config: Config = {
-  path: ['/api/bookings/:id', '/api/bookings/:id/checkout', '/api/bookings/:id/mock-authorize', '/api/bookings/:id/push-token'],
+  path: ['/api/bookings/:id', '/api/bookings/:id/checkout', '/api/bookings/:id/mock-authorize', '/api/bookings/:id/push-token', '/api/bookings/:id/cancel', '/api/bookings/:id/cancel-preview'],
   method: ['GET', 'POST', 'OPTIONS'],
   rateLimit: {
     windowLimit: 60,

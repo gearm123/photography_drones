@@ -9,9 +9,11 @@ import { parseRating } from '../../src/lib/leadRules.ts'
 import { photoUrlFor } from '../../src/lib/photographerPhoto.ts'
 import { regionById, regionFor, type Region } from '../../src/lib/regions.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
-import { EXPO_PUSH_TOKEN } from '../../src/lib/expoPush.ts'
+import { EXPO_PUSH_TOKEN, sendBookingPush } from '../../src/lib/expoPush.ts'
 import { airwallexCheckout } from './airwallex.ts'
+import { cancelQuote, settleCancellation } from './bookingPayments.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
+import { paypalReturnUrl } from './paypal.ts'
 import { paymentProvider } from './paymentProvider.ts'
 
 type Row = Record<string, unknown>
@@ -116,8 +118,12 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
       totalAmount: total,
       currency: pricing.currency,
       paymentId: null,
+      reference: String(booking.reference),
+      returnUrl: paypalReturnUrl({ id: bookingId, customer_token: token, source }),
     })
-    await db.sql`UPDATE bookings SET payment_id = ${payment.paymentId}, updated_at = now() WHERE id = ${Number(bookingId)}`
+    // A PayPal checkoutUrl is also the payment link the customer is sent to.
+    const paymentLink = provider.name === 'paypal' ? payment.checkoutUrl : null
+    await db.sql`UPDATE bookings SET payment_id = ${payment.paymentId}, payment_link = COALESCE(${paymentLink}, payment_link), updated_at = now() WHERE id = ${Number(bookingId)}`
     // No payment page will follow, so the request itself is what has to reach the admin.
     if (provider.name === 'manual') await notify(booking, origin)
     return json(200, {
@@ -140,6 +146,48 @@ export async function readBooking(req: Request, db: QueryDatabase): Promise<Resp
     return booking ? json(200, summary(booking, new URL(req.url).origin)) : notFound()
   } catch (error) {
     return saveFailed('booking lookup', error)
+  }
+}
+
+/** What cancelling costs right now, so the app can show it before the customer confirms. */
+export async function cancelPreview(req: Request, db: QueryDatabase): Promise<Response> {
+  try {
+    const booking = await findBooking(req, db, 1)
+    if (!booking) return notFound()
+    const quote = cancelQuote(booking, await loadPricing(db, String(booking.country ?? '')))
+    return json(200, { ...quote, currency: String(booking.currency), status: String(booking.status) })
+  } catch (error) {
+    return saveFailed('booking cancel preview', error)
+  }
+}
+
+/** Cancels for the customer: free before assignment or inside the free window, otherwise the late-cancel fee is captured. */
+export async function cancelBooking(req: Request, db: QueryDatabase): Promise<Response> {
+  try {
+    const booking = await findBooking(req, db, 1)
+    if (!booking) return notFound()
+    const current = String(booking.status)
+    const quote = cancelQuote(booking, await loadPricing(db, String(booking.country ?? '')))
+    if (!quote.cancellable || !canTransition(current, 'cancelled')) return json(409, { error: 'This booking can no longer be cancelled.' })
+
+    // Change the status first, so two taps cannot both charge.
+    const claimed = await db.sql`
+      UPDATE bookings SET status = 'cancelled', updated_at = now()
+      WHERE id = ${Number(booking.id)} AND status = ${current}
+      RETURNING id
+    `
+    if (rows(claimed).length === 0) return json(409, { error: 'This booking changed. Refresh and try again.' })
+    try {
+      await settleCancellation(Number(booking.id), quote.fee, db)
+    } catch (error) {
+      console.error(`booking cancel payment failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+      await db.sql`UPDATE bookings SET status = ${current}, updated_at = now() WHERE id = ${Number(booking.id)}`
+      return json(502, { error: 'The payment could not be released. The booking was not cancelled.' })
+    }
+    await sendBookingPush(booking, 'cancelled')
+    return json(200, { ok: true, status: 'cancelled', fee: quote.fee, currency: String(booking.currency) })
+  } catch (error) {
+    return saveFailed('booking cancel', error)
   }
 }
 

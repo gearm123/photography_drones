@@ -10,6 +10,10 @@ type Draft = {
   minHours: string
   maxHours: string
   active: boolean
+  noShowFee: string
+  lateCancelFee: string
+  cancelFreeWindowNowMinutes: string
+  cancelFreeHoursScheduled: string
   tiers: Record<string, { firstHourPrice: string; extraHourPrice: string; payFirstHour: string; payExtraHour: string }>
 }
 
@@ -21,6 +25,10 @@ function toDraft(config: PricingConfig): Draft {
     minHours: String(config.minHours),
     maxHours: String(config.maxHours),
     active: config.active,
+    noShowFee: config.noShowFee == null ? '' : String(config.noShowFee),
+    lateCancelFee: config.lateCancelFee == null ? '' : String(config.lateCancelFee),
+    cancelFreeWindowNowMinutes: String(config.cancelFreeWindowNowMinutes),
+    cancelFreeHoursScheduled: String(config.cancelFreeHoursScheduled),
     tiers: Object.fromEntries(
       config.tiers.map((tier) => [
         tier.id,
@@ -45,6 +53,11 @@ function toConfig(draft: Draft): unknown {
     minHours: num(draft.minHours),
     maxHours: num(draft.maxHours),
     active: draft.active,
+    // An empty fee means the service's first-hour price.
+    noShowFee: draft.noShowFee.trim() === '' ? null : num(draft.noShowFee),
+    lateCancelFee: draft.lateCancelFee.trim() === '' ? null : num(draft.lateCancelFee),
+    cancelFreeWindowNowMinutes: num(draft.cancelFreeWindowNowMinutes),
+    cancelFreeHoursScheduled: num(draft.cancelFreeHoursScheduled),
     tiers: Object.entries(draft.tiers).map(([id, tier]) => ({
       id,
       firstHourPrice: num(tier.firstHourPrice),
@@ -182,6 +195,21 @@ export function PricingAdmin() {
             {(['minHours', 'defaultHours', 'maxHours'] as const).map((key) => (
               <label key={key} className="text-sm font-medium">
                 {key === 'minHours' ? 'Min hours' : key === 'defaultHours' ? 'Default hours' : 'Max hours'}
+                <input className={fieldClass} inputMode="numeric" value={editing.draft[key]} onChange={(event) => setField({ [key]: event.target.value })} />
+              </label>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-4">
+            {(
+              [
+                ['noShowFee', 'No-show fee (empty = first-hour price)'],
+                ['lateCancelFee', 'Late-cancel fee (empty = first-hour price)'],
+                ['cancelFreeWindowNowMinutes', 'Free cancel, "now" (minutes after assignment)'],
+                ['cancelFreeHoursScheduled', 'Free cancel, scheduled (hours before start)'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="text-sm font-medium">
+                {label}
                 <input className={fieldClass} inputMode="numeric" value={editing.draft[key]} onChange={(event) => setField({ [key]: event.target.value })} />
               </label>
             ))}

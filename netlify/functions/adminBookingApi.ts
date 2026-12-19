@@ -6,7 +6,9 @@ import { checkPaymentLink, PAYMENT_LINK_DOMAINS } from '../../src/lib/paymentLin
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paymentProvider } from './paymentProvider.ts'
-import { createPaypalOrder, paypalSettings } from './paypal.ts'
+import { createPaypalOrder, paypalReturnUrl, paypalSettings } from './paypal.ts'
+import { refundBooking, settleCancellation } from './bookingPayments.ts'
+import { lateCancelFee, loadPricing } from '../../src/lib/pricing.ts'
 
 type Row = Record<string, unknown>
 
@@ -33,6 +35,7 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
   if (parsed.body.action === 'delete') return deleteBooking(req, db)
+  if (parsed.body.action === 'refund') return refund(req, db, parsed.body.amount)
   const rule = bookingActions.find((item) => item.value === parsed.body.action)
   if (!rule) return json(400, { error: 'Unknown booking action.' })
 
@@ -81,7 +84,7 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
           reference: String(booking.reference),
           totalAmount: Number(booking.total_amount),
           currency: String(booking.currency),
-        }, returnUrlFor(booking))
+        }, paypalReturnUrl(booking))
         await db.sql`
           UPDATE bookings SET payment_provider = 'paypal', payment_id = ${order.orderId}, payment_link = ${order.approveUrl}, updated_at = now()
           WHERE id = ${Number(id)}
@@ -109,6 +112,17 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
         return json(502, { error: 'The payment provider refused. The booking was not changed.' })
       }
     }
+    if (booking.payment_provider === 'paypal' && (rule.value === 'cancel' || rule.value === 'cancel_fee')) {
+      try {
+        const pricing = await loadPricing(db, String(booking.country ?? ''))
+        const fee = rule.value === 'cancel_fee' && booking.authorization_id ? Math.min(lateCancelFee(pricing, String(booking.service)), Number(booking.total_amount)) : 0
+        await settleCancellation(Number(id), fee, db)
+      } catch (error) {
+        console.error(`booking cancel payment failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+        await db.sql`UPDATE bookings SET status = ${current}, updated_at = now() WHERE id = ${Number(id)}`
+        return json(502, { error: 'PayPal refused. The booking was not changed.' })
+      }
+    }
     // The link-replacing action keeps the status, so it sends nothing.
     if (rule.value !== 'replace_link') await sendBookingPush(booking, rule.to)
     return json(200, { ok: true, status: rule.to })
@@ -117,10 +131,18 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
   }
 }
 
-/** Web bookings come back to the booking page on the web app; app bookings use the plain done page. */
-function returnUrlFor(booking: Row): string | undefined {
-  const site = process.env.BOOKING_SITE_URL?.trim().replace(/\/+$/, '')
-  return booking.source === 'web' && site ? `${site}/booking/${String(booking.id)}` : undefined
+/** Refunds what is left of the captured payment, or the optional whole-unit `amount`. */
+async function refund(req: Request, db: QueryDatabase, rawAmount: unknown): Promise<Response> {
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Booking not found.' })
+  const amount = typeof rawAmount === 'number' ? rawAmount : undefined
+  try {
+    const refunded = await refundBooking(id, amount, db)
+    return json(200, { ok: true, refunded })
+  } catch (error) {
+    console.error(`booking refund failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+    return json(409, { error: error instanceof Error ? error.message : 'The refund failed.' })
+  }
 }
 
 async function deleteBooking(req: Request, db: QueryDatabase): Promise<Response> {
@@ -160,6 +182,8 @@ function toAdminBooking(row: Row): AdminBooking {
     meetingPoint: text(row.meeting_point),
     notes: text(row.notes),
     reviewNote: text(row.review_note),
+    capturedAmount: Number(row.captured_amount ?? 0),
+    refundedAmount: Number(row.refunded_amount ?? 0),
     customerLink: customerBookingUrl({ id: row.id, customer_token: row.customer_token }, process.env.BOOKING_SITE_URL),
   }
 }
