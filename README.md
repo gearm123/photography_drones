@@ -64,7 +64,7 @@ Every approved photographer with a name is listed, so `specialties` can be `[]`,
 - `rating` — 1.0 to 5.0, default 3.0, set in the admin edit form.
 - `services` — Tripframe tiers in the order `phone`, `camera`, `drone`. `phone` is always there; `camera` and `drone` come from the applicant's equipment or specialties.
 
-`GET /api/pricing?country=Thailand` returns `currency`, `defaultHours`, `minHours`, `maxHours`, and `tiers` of `{ id, name, hourlyPrice }` for the customer. A missing or unknown `country` gets the fallback prices. Prices are set in `src/lib/pricing.ts`.
+`GET /api/pricing?country=Thailand` returns `currency`, `defaultHours`, `minHours`, `maxHours`, and `tiers` of `{ id, name, firstHourPrice, extraHourPrice, hourlyPrice }` for the customer. A booking total is `firstHourPrice + extraHourPrice * (hours - 1)` (`bookingTotal` in `src/lib/pricing.ts`); `hourlyPrice` equals `firstHourPrice` for older app builds. A missing or unknown `country` gets the fallback prices. Prices are set in `src/lib/pricing.ts`.
 
 `src/mobile/photographerApi.ts` is the fetch client for the React Native app. Run `npm run test:mobile-api` to call those endpoints the same way the app does. Admin routes such as `GET /api/admin/leads` still require the admin session.
 

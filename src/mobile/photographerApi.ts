@@ -34,7 +34,7 @@ export type Pricing = {
   defaultHours: number
   minHours: number
   maxHours: number
-  tiers: { id: string; name: string; hourlyPrice: number }[]
+  tiers: { id: string; name: string; firstHourPrice: number; extraHourPrice: number; hourlyPrice: number }[]
 }
 
 export async function fetchPricing(baseUrl: string, country?: string): Promise<Pricing> {

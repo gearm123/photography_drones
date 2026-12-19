@@ -70,7 +70,7 @@ writeFileSync(path.resolve('dist/admin/index.html'), admin)
 
 // Prices on the travelers page come from src/lib/pricing.ts, so they cannot drift.
 const pricing = publicPricing('thailand')
-const priceList = '<ul>' + pricing.tiers.map((tier) => `<li><strong>${tier.name}</strong> — ฿${tier.hourlyPrice.toLocaleString('en-US')} per hour</li>`).join('') + '</ul>'
+const priceList = '<ul>' + pricing.tiers.map((tier) => `<li><strong>${tier.name}</strong> — from ฿${tier.firstHourPrice.toLocaleString('en-US')} first hour, +฿${tier.extraHourPrice.toLocaleString('en-US')} per extra hour</li>`).join('') + '</ul>'
 const customersPath = path.resolve('dist/customers/index.html')
 const customers = readFileSync(customersPath, 'utf8')
 if (!customers.includes('<!--prices-->')) throw new Error('Customers page is missing the price placeholder')

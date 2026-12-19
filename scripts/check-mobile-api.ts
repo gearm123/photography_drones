@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import adminLeads from '../netlify/functions/admin-leads.ts'
 import { handlePublicPhotographers, type QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
+import { bookingTotal, publicPricing } from '../src/lib/pricing.ts'
 import { profileVisibility } from '../src/lib/publicPhotographer.ts'
 import { fetchPhotographer, fetchPhotographers, PhotographerApiError } from '../src/mobile/photographerApi.ts'
 
@@ -21,6 +22,15 @@ const privateLead = {
   portfolioUrls: ['https://example.com/ada'],
   status: 'pending',
 }
+
+const tiers = publicPricing('Thailand').tiers
+assert.deepEqual(
+  tiers.map((tier) => [tier.id, tier.firstHourPrice, tier.extraHourPrice, tier.hourlyPrice]),
+  [['phone', 1150, 600, 1150], ['camera', 2000, 1000, 2000], ['drone', 3000, 1500, 3000]],
+)
+assert.equal(JSON.stringify(tiers).includes('pay'), false)
+assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 1)), [1150, 2000, 3000])
+assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 3)), [2350, 4000, 6000])
 
 const pending = profileVisibility(privateLead)
 assert.equal(pending.publish, false)

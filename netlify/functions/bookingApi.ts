@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { submitBookingForm, type BookingNotice } from '../../src/lib/netlifyForm.ts'
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import { paymentProviderName } from '../../src/lib/paymentLinks.ts'
-import { publicPricing, serviceTierNames } from '../../src/lib/pricing.ts'
+import { bookingTotal, publicPricing, serviceTierNames } from '../../src/lib/pricing.ts'
 import { toPublicPhotographer } from '../../src/lib/publicPhotographer.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { EXPO_PUSH_TOKEN } from '../../src/lib/expoPush.ts'
@@ -75,7 +75,7 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
       return json(400, { error: 'Check the highlighted fields.', fields })
     }
 
-    const total = tier.hourlyPrice * hours
+    const total = bookingTotal(tier, hours)
     const token = randomBytes(24).toString('base64url')
     const inserted = await db.sql`
       INSERT INTO bookings (
@@ -84,7 +84,7 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
       )
       VALUES (
         ${customerName}, ${customerPhone}, ${customerEmail || null}, ${Number(photographer.id)}, ${photographer.region},
-        ${photographer.country}, ${tier.id}, ${hours}, ${tier.hourlyPrice}, ${total}, ${pricing.currency},
+        ${photographer.country}, ${tier.id}, ${hours}, ${tier.firstHourPrice}, ${total}, ${pricing.currency},
         ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}
       )
       RETURNING *
