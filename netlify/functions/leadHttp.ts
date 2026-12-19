@@ -10,6 +10,27 @@ export function json(status: number, body: unknown): Response {
   })
 }
 
+const PUBLIC_CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'Content-Type',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+}
+
+/** For the public booking routes only: adds CORS to any response (errors included) and answers preflight. Never use it for /api/admin/* or webhooks. */
+export async function withPublicCors(req: Request, run: () => Promise<Response> | Response): Promise<Response> {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: PUBLIC_CORS })
+  let response: Response
+  try {
+    response = await run()
+  } catch (error) {
+    console.error(`public booking route failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+    response = json(500, { error: 'Something went wrong. Please try again.' })
+  }
+  const headers = new Headers(response.headers)
+  for (const [key, value] of Object.entries(PUBLIC_CORS)) headers.set(key, value)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
