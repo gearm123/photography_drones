@@ -1,0 +1,413 @@
+// The dispatch engine. It holds the rules only: storage, messaging, payment and the clock come in through Deps,
+// so every rule can be tested with in-memory fakes.
+import { canTransition } from '../../src/lib/bookingTransitions.ts'
+import { distanceKm } from '../../src/lib/regions.ts'
+import { launchRuleForMissingLocation, placeOf } from '../../src/lib/publicPlace.ts'
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+
+export const dispatchConfig = {
+  wave1Size: 5,
+  wave2AfterMs: 2 * MINUTE,
+  /** A "now" booking nobody accepted by then is a no_match. */
+  nowNoMatchAfterMs: 10 * MINUTE,
+  scheduledAlertBeforeMs: 6 * HOUR,
+  checkInRadiusMeters: 300,
+  customerNoShowAfterMs: 15 * MINUTE,
+  photographerLateGraceMs: 30 * MINUTE,
+  pinMaxAttempts: 5,
+  /** A booking blocks a photographer for its hours plus this much travel and rest. */
+  busyBufferMs: HOUR,
+}
+
+export type BookingRec = {
+  id: string
+  reference: string
+  status: string
+  mode: 'now' | 'scheduled'
+  service: string
+  hours: number
+  startAt: Date
+  regionName: string | null
+  country: string | null
+  lat: number | null
+  lng: number | null
+  placeName: string
+  notes: string | null
+  customerName: string
+  customerPhone: string
+  customerToken: string
+  pushToken: string | null
+  pin: string | null
+  assignedPhotographerId: string | null
+  assignedAt: Date | null
+  etaMinutes: number | null
+  checkedInAt: Date | null
+  pinAttempts: number
+  dispatchStartedAt: Date | null
+  wave: number
+  adminAlertedAt: Date | null
+}
+
+export type Reliability = { accepted: number; declined: number; ignored: number; cancelledAfterAccept: number; noShowByPhotographer: number }
+
+export type Candidate = {
+  id: string
+  name: string
+  phone: string
+  /** Profile location as shown publicly; empty for the temporary unplaced rule. */
+  location: string
+  active: boolean
+  rating: number
+  services: string[]
+  available: boolean
+  channel: string | null
+  reliability: Reliability
+  /** Bookings already assigned to this photographer. */
+  busy: { start: Date; hours: number }[]
+}
+
+export type Offer = {
+  id: string
+  bookingId: string
+  photographerId: string
+  wave: number
+  sentAt: Date
+  respondedAt: Date | null
+  response: 'accepted' | 'declined' | 'expired' | null
+  etaMinutes: number | null
+}
+
+export type Messenger = {
+  name: string
+  /** Whether offers can reach this photographer. The "log" messenger links everyone. */
+  isLinked(candidate: Pick<Candidate, 'id' | 'channel'>): boolean
+  sendOffer(to: Candidate, booking: BookingRec, offer: Offer): Promise<void>
+  /** Never contains the PIN: the customer gives it in person. */
+  sendAssignment(to: Candidate, booking: BookingRec, details: { customerFirstName: string; whatsappUrl: string | null }): Promise<void>
+  sendTaken(to: Candidate, booking: BookingRec): Promise<void>
+  notifyCustomer(booking: BookingRec, event: string): Promise<void>
+  alertAdmin(subject: string, detail: string): Promise<void>
+}
+
+export type Store = {
+  booking(id: string): Promise<BookingRec | null>
+  /** Applies the patch only while the booking is in one of `whileStatus` (any status when omitted). */
+  update(id: string, patch: Partial<BookingRec>, whileStatus?: string[]): Promise<boolean>
+  /** The atomic first-accept: assigns only if the booking is still searching and unassigned. */
+  claim(bookingId: string, photographerId: string, etaMinutes: number, at: Date): Promise<boolean>
+  candidates(): Promise<Candidate[]>
+  offers(bookingId: string): Promise<Offer[]>
+  offer(id: string): Promise<Offer | null>
+  addOffers(bookingId: string, photographerIds: string[], wave: number, at: Date): Promise<Offer[]>
+  respond(offerId: string, response: 'accepted' | 'declined' | 'expired', at: Date, etaMinutes?: number): Promise<void>
+  bump(photographerId: string, field: keyof Reliability): Promise<void>
+  openBookings(): Promise<BookingRec[]>
+}
+
+export type Payments = {
+  /** Captures the booking's held money: all of it, or `amount` with the rest released. */
+  capture(bookingId: string, amount?: number): Promise<void>
+  void(bookingId: string): Promise<void>
+  noShowFee(booking: BookingRec): Promise<number>
+}
+
+export type Deps = { store: Store; messenger: Messenger; payments: Payments; now: () => number }
+
+// ---- Eligibility and ranking ----
+
+function regionMatches(booking: BookingRec, candidate: Candidate): boolean {
+  const place = candidate.location ? placeOf(candidate.location) : launchRuleForMissingLocation()
+  if (!place) return false
+  // The temporary rule: a photographer with no location is treated as being anywhere in Thailand.
+  if (place.locationMissing) return place.country === booking.country
+  return place.region?.toLowerCase() === booking.regionName?.toLowerCase()
+}
+
+function overlaps(booking: BookingRec, candidate: Candidate): boolean {
+  const start = booking.startAt.getTime()
+  const end = start + booking.hours * HOUR + dispatchConfig.busyBufferMs
+  return candidate.busy.some((other) => {
+    const otherStart = other.start.getTime()
+    return start < otherStart + other.hours * HOUR + dispatchConfig.busyBufferMs && otherStart < end
+  })
+}
+
+export function isEligible(booking: BookingRec, candidate: Candidate, messenger: Messenger): boolean {
+  return (
+    candidate.active &&
+    regionMatches(booking, candidate) &&
+    candidate.services.includes(booking.service) &&
+    messenger.isLinked(candidate) &&
+    !overlaps(booking, candidate) &&
+    (booking.mode !== 'now' || candidate.available)
+  )
+}
+
+export function reliabilityScore(r: Reliability): number {
+  const good = r.accepted + 1
+  return good / (good + r.declined + r.ignored + 2 * r.cancelledAfterAccept + 3 * r.noShowByPhotographer)
+}
+
+/** Best first: rating, then reliability, then id so the order is always the same. */
+export function ranked(candidates: Candidate[]): Candidate[] {
+  return [...candidates].sort(
+    (a, b) => b.rating - a.rating || reliabilityScore(b.reliability) - reliabilityScore(a.reliability) || Number(a.id) - Number(b.id),
+  )
+}
+
+// ---- Dispatch ----
+
+/** Photographers never get the PIN or the customer's surname or tokens. */
+const forPhotographer = (booking: BookingRec): BookingRec => ({ ...booking, pin: null, customerToken: '', pushToken: null, customerName: booking.customerName.trim().split(/\s+/)[0] ?? '' })
+
+async function notifyStatus(d: Deps, booking: BookingRec, event: string): Promise<void> {
+  await d.messenger.notifyCustomer(booking, event)
+}
+
+/** Offers a searching booking to photographers. Photographers who declined or accepted and left are skipped. */
+export async function dispatchStart(d: Deps, bookingId: string): Promise<{ offered: number }> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || booking.status !== 'searching') return { offered: 0 }
+  const at = new Date(d.now())
+  await d.store.update(bookingId, { dispatchStartedAt: at, wave: 1 }, ['searching'])
+  const fresh = { ...booking, dispatchStartedAt: at, wave: 1 }
+  const skip = await previouslyOut(d, bookingId)
+  const pool = ranked((await d.store.candidates()).filter((c) => !skip.has(c.id) && isEligible(fresh, c, d.messenger)))
+  return { offered: await sendOffers(d, fresh, pool.slice(0, dispatchConfig.wave1Size), 1) }
+}
+
+/** Those who declined this booking, or took it and then dropped it. */
+async function previouslyOut(d: Deps, bookingId: string): Promise<Set<string>> {
+  const offers = await d.store.offers(bookingId)
+  return new Set(offers.filter((o) => o.response === 'declined' || o.response === 'accepted').map((o) => o.photographerId))
+}
+
+async function sendOffers(d: Deps, booking: BookingRec, to: Candidate[], wave: number): Promise<number> {
+  if (to.length === 0) return 0
+  const offers = await d.store.addOffers(booking.id, to.map((c) => c.id), wave, new Date(d.now()))
+  for (const offer of offers) {
+    const target = to.find((c) => c.id === offer.photographerId)
+    if (target) await d.messenger.sendOffer(target, forPhotographer(booking), offer)
+  }
+  return offers.length
+}
+
+/** Wave 2 goes to everyone eligible who has not been offered this round. */
+async function sendWave2(d: Deps, booking: BookingRec): Promise<number> {
+  const start = booking.dispatchStartedAt?.getTime() ?? 0
+  const offers = await d.store.offers(booking.id)
+  const asked = new Set(offers.filter((o) => o.sentAt.getTime() >= start).map((o) => o.photographerId))
+  const skip = await previouslyOut(d, booking.id)
+  await d.store.update(booking.id, { wave: 2 }, ['searching'])
+  const pool = ranked((await d.store.candidates()).filter((c) => !asked.has(c.id) && !skip.has(c.id) && isEligible(booking, c, d.messenger)))
+  return sendOffers(d, { ...booking, wave: 2 }, pool, 2)
+}
+
+export type AcceptResult = { ok: true } | { ok: false; error: 'unknown_offer' | 'already_answered' | 'taken' | 'bad_eta' }
+
+/** First accept wins. No money moves here: the payment is captured when the photographer arrives. */
+export async function acceptOffer(d: Deps, offerId: string, etaMinutes: number): Promise<AcceptResult> {
+  if (!Number.isInteger(etaMinutes) || etaMinutes < 1 || etaMinutes > 480) return { ok: false, error: 'bad_eta' }
+  const offer = await d.store.offer(offerId)
+  if (!offer) return { ok: false, error: 'unknown_offer' }
+  if (offer.response) return { ok: false, error: 'already_answered' }
+  const at = new Date(d.now())
+  if (!(await d.store.claim(offer.bookingId, offer.photographerId, etaMinutes, at))) {
+    await d.store.respond(offerId, 'expired', at)
+    return { ok: false, error: 'taken' }
+  }
+  await d.store.respond(offerId, 'accepted', at, etaMinutes)
+  await d.store.bump(offer.photographerId, 'accepted')
+  await closeOtherOffers(d, offer.bookingId, offerId, at)
+
+  const booking = (await d.store.booking(offer.bookingId))!
+  const winner = (await d.store.candidates()).find((c) => c.id === offer.photographerId)
+  if (winner) {
+    const digits = booking.customerPhone.replace(/\D/g, '')
+    await d.messenger.sendAssignment(winner, forPhotographer(booking), {
+      customerFirstName: booking.customerName.trim().split(/\s+/)[0] ?? '',
+      whatsappUrl: digits ? `https://wa.me/${digits}` : null,
+    })
+  }
+  await notifyStatus(d, booking, 'assigned')
+  return { ok: true }
+}
+
+export async function declineOffer(d: Deps, offerId: string): Promise<boolean> {
+  const offer = await d.store.offer(offerId)
+  if (!offer || offer.response) return false
+  await d.store.respond(offerId, 'declined', new Date(d.now()))
+  await d.store.bump(offer.photographerId, 'declined')
+  return true
+}
+
+/** Everyone else with an open offer is told it is taken. One who sat on it for over 2 minutes counts as ignoring it. */
+async function closeOtherOffers(d: Deps, bookingId: string, exceptOfferId: string | null, at: Date, tellTaken = true): Promise<void> {
+  const booking = await d.store.booking(bookingId)
+  const candidates = await d.store.candidates()
+  for (const other of await d.store.offers(bookingId)) {
+    if (other.response || other.id === exceptOfferId) continue
+    await d.store.respond(other.id, 'expired', at)
+    if (at.getTime() - other.sentAt.getTime() > dispatchConfig.wave2AfterMs) await d.store.bump(other.photographerId, 'ignored')
+    const target = candidates.find((c) => c.id === other.photographerId)
+    if (tellTaken && target && booking) await d.messenger.sendTaken(target, forPhotographer(booking))
+  }
+}
+
+// ---- During the job ----
+
+async function move(d: Deps, bookingId: string, to: string, patch: Partial<BookingRec> = {}): Promise<BookingRec | null> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || !canTransition(booking.status, to)) return null
+  return (await d.store.update(bookingId, { ...patch, status: to }, [booking.status])) ? { ...booking, ...patch, status: to } : null
+}
+
+export async function enRoute(d: Deps, bookingId: string): Promise<boolean> {
+  const booking = await move(d, bookingId, 'en_route')
+  if (booking) await notifyStatus(d, booking, 'en_route')
+  return Boolean(booking)
+}
+
+/** Records the first check-in made within the radius of the booking location. */
+export async function photographerAtLocation(d: Deps, bookingId: string, lat: number, lng: number): Promise<{ within: boolean; distanceMeters: number | null }> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || booking.lat == null || booking.lng == null || (booking.status !== 'assigned' && booking.status !== 'en_route')) {
+    return { within: false, distanceMeters: null }
+  }
+  const distanceMeters = Math.round(distanceKm(lat, lng, booking.lat, booking.lng) * 1000)
+  const within = distanceMeters <= dispatchConfig.checkInRadiusMeters
+  if (within && !booking.checkedInAt) await d.store.update(bookingId, { checkedInAt: new Date(d.now()) }, ['assigned', 'en_route'])
+  return { within, distanceMeters }
+}
+
+export type ArriveResult =
+  | { ok: true }
+  | { ok: false; error: 'not_allowed' | 'locked' | 'payment_issue' }
+  | { ok: false; error: 'wrong_pin'; attemptsLeft: number }
+
+/** The customer gives the PIN in person. The right PIN captures the full payment and starts the shoot. */
+export async function arriveBooking(d: Deps, bookingId: string, photographerId: string, pin: string): Promise<ArriveResult> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || booking.status !== 'en_route' || booking.assignedPhotographerId !== photographerId || !booking.pin) {
+    return { ok: false, error: 'not_allowed' }
+  }
+  if (booking.pinAttempts >= dispatchConfig.pinMaxAttempts) return { ok: false, error: 'locked' }
+  if (pin.trim() !== booking.pin) {
+    const attempts = booking.pinAttempts + 1
+    await d.store.update(bookingId, { pinAttempts: attempts }, ['en_route'])
+    if (attempts >= dispatchConfig.pinMaxAttempts) await d.messenger.alertAdmin(`PIN locked on ${booking.reference}`, 'Too many wrong PIN attempts.')
+    return { ok: false, error: 'wrong_pin', attemptsLeft: dispatchConfig.pinMaxAttempts - attempts }
+  }
+  return startShoot(d, booking, 'en_route')
+}
+
+async function startShoot(d: Deps, booking: BookingRec, from: string): Promise<ArriveResult> {
+  try {
+    await d.payments.capture(booking.id)
+  } catch (error) {
+    // The photographer is there but the money could not be taken: stop and let the customer retry the payment.
+    const text = error instanceof Error ? error.message : 'unknown error'
+    await move(d, booking.id, 'payment_issue')
+    await d.messenger.alertAdmin(`Payment issue on ${booking.reference}`, `Capture at arrival failed: ${text}`)
+    return { ok: false, error: 'payment_issue' }
+  }
+  const moved = await d.store.update(booking.id, { status: 'in_progress' }, [from])
+  if (moved) await notifyStatus(d, booking, 'in_progress')
+  return moved ? { ok: true } : { ok: false, error: 'not_allowed' }
+}
+
+/** The customer retries after a payment_issue; on success the shoot starts. */
+export async function retryPayment(d: Deps, bookingId: string): Promise<ArriveResult> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || booking.status !== 'payment_issue') return { ok: false, error: 'not_allowed' }
+  return startShoot(d, booking, 'payment_issue')
+}
+
+/** Allowed 15 minutes or more after a valid check-in, and only before the PIN was used. */
+export async function customerNoShow(d: Deps, bookingId: string): Promise<{ ok: true; fee: number } | { ok: false; error: 'not_allowed' | 'too_early' }> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || booking.status !== 'en_route' || !booking.checkedInAt) return { ok: false, error: 'not_allowed' }
+  if (d.now() - booking.checkedInAt.getTime() < dispatchConfig.customerNoShowAfterMs) return { ok: false, error: 'too_early' }
+  const fee = await d.payments.noShowFee(booking)
+  // Capturing the fee releases the rest of the hold; with no fee the whole hold is released.
+  if (fee > 0) await d.payments.capture(booking.id, fee)
+  else await d.payments.void(booking.id)
+  const moved = await move(d, bookingId, 'completed_no_show')
+  if (moved) await notifyStatus(d, moved, 'completed_no_show')
+  return moved ? { ok: true, fee } : { ok: false, error: 'not_allowed' }
+}
+
+export async function completeBooking(d: Deps, bookingId: string): Promise<boolean> {
+  const booking = await move(d, bookingId, 'completed')
+  if (booking) await notifyStatus(d, booking, 'completed')
+  return Boolean(booking)
+}
+
+// ---- Dropping out and timeouts ----
+
+async function unassign(d: Deps, booking: BookingRec, penalty: keyof Reliability): Promise<boolean> {
+  if (!booking.assignedPhotographerId || !canTransition(booking.status, 'searching')) return false
+  const reset = { status: 'searching', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, pinAttempts: 0 }
+  if (!(await d.store.update(booking.id, reset, [booking.status]))) return false
+  await d.store.bump(booking.assignedPhotographerId, penalty)
+  await d.messenger.alertAdmin(`Photographer dropped ${booking.reference}`, `${penalty}: looking for another photographer.`)
+  await dispatchStart(d, booking.id)
+  return true
+}
+
+/** The assigned photographer cancels. They are penalised and the booking is offered again. */
+export async function photographerCancels(d: Deps, bookingId: string, photographerId: string): Promise<boolean> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || booking.assignedPhotographerId !== photographerId) return false
+  return unassign(d, booking, 'cancelledAfterAccept')
+}
+
+async function noMatch(d: Deps, booking: BookingRec): Promise<void> {
+  if (!(await move(d, booking.id, 'no_match'))) return
+  await closeOtherOffers(d, booking.id, null, new Date(d.now()), false)
+  // Nothing was captured, so releasing the hold means the customer pays nothing.
+  try {
+    await d.payments.void(booking.id)
+  } catch (error) {
+    await d.messenger.alertAdmin(`Could not void ${booking.reference}`, error instanceof Error ? error.message : 'unknown error')
+  }
+  await notifyStatus(d, booking, 'no_match')
+}
+
+/** The deadline for a photographer to check in, or null when the booking is not waiting for one. */
+export function checkInDeadline(booking: BookingRec): number | null {
+  if (booking.checkedInAt || (booking.status !== 'assigned' && booking.status !== 'en_route')) return null
+  const grace = dispatchConfig.photographerLateGraceMs
+  if (booking.mode === 'scheduled') return booking.startAt.getTime() + grace
+  return booking.assignedAt ? booking.assignedAt.getTime() + (booking.etaMinutes ?? 0) * MINUTE + grace : null
+}
+
+/** One pass of the scheduled job: wave 2, no-match, admin alerts and photographer no-shows. */
+export async function tick(d: Deps): Promise<void> {
+  const now = d.now()
+  for (const booking of await d.store.openBookings()) {
+    if (booking.status === 'searching') {
+      if (!booking.dispatchStartedAt) {
+        await dispatchStart(d, booking.id)
+        continue
+      }
+      const searched = now - booking.dispatchStartedAt.getTime()
+      if (booking.mode === 'now' && searched >= dispatchConfig.nowNoMatchAfterMs) {
+        await noMatch(d, booking)
+      } else if (booking.mode === 'scheduled' && now >= booking.startAt.getTime()) {
+        await noMatch(d, booking)
+      } else {
+        if (booking.wave === 1 && searched >= dispatchConfig.wave2AfterMs) await sendWave2(d, booking)
+        if (booking.mode === 'scheduled' && !booking.adminAlertedAt && booking.startAt.getTime() - now <= dispatchConfig.scheduledAlertBeforeMs) {
+          await d.store.update(booking.id, { adminAlertedAt: new Date(now) }, ['searching'])
+          await d.messenger.alertAdmin(`No photographer yet for ${booking.reference}`, `Starts ${booking.startAt.toISOString()} and nobody has accepted.`)
+        }
+      }
+    } else {
+      const deadline = checkInDeadline(booking)
+      if (deadline !== null && now > deadline) await unassign(d, booking, 'noShowByPhotographer')
+    }
+  }
+}

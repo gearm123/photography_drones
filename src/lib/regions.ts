@@ -22,7 +22,7 @@ export function regionById(id: string): Region | null {
   return launchRegions.find((region) => region.id === id) ?? null
 }
 
-function km(aLat: number, aLng: number, bLat: number, bLng: number): number {
+export function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
   const rad = (degrees: number) => (degrees * Math.PI) / 180
   const h = Math.sin(rad(bLat - aLat) / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(rad(bLng - aLng) / 2) ** 2
   return 6371 * 2 * Math.asin(Math.sqrt(h))
@@ -32,7 +32,7 @@ function km(aLat: number, aLng: number, bLat: number, bLng: number): number {
 export function regionFor(lat: number, lng: number): Region | null {
   let best: { region: Region; distance: number } | null = null
   for (const region of launchRegions) {
-    const distance = km(lat, lng, region.lat, region.lng)
+    const distance = distanceKm(lat, lng, region.lat, region.lng)
     if (distance <= MAX_REGION_KM && (!best || distance < best.distance)) best = { region, distance }
   }
   return best?.region ?? null

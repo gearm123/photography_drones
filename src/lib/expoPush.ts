@@ -7,6 +7,8 @@ const messages: Record<string, (b: Record<string, unknown>) => { title: string; 
   }),
   searching: (b) => ({ title: 'Payment received', body: `${b.reference} is paid. We're finding your photographer.` }),
   assigned: (b) => ({ title: 'Photographer assigned', body: `${b.reference} has a photographer. Tap to see details.` }),
+  en_route: (b) => ({ title: 'Your photographer is on the way', body: `${b.reference}: show them your PIN when they arrive.` }),
+  no_match: (b) => ({ title: 'No photographer available', body: `${b.reference}: we could not find one. Your card was not charged.` }),
   confirmed: (b) => ({ title: "You're booked!", body: `${b.reference} is confirmed. See you at ${b.meeting_point}.` }),
   cancelled: (b) => ({ title: 'Booking cancelled', body: `${b.reference} was cancelled.` }),
   completed: () => ({ title: 'Thanks for shooting with Tripframe', body: 'Your photos are on the way.' }),

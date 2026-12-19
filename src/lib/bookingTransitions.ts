@@ -1,10 +1,10 @@
 /** The one place that says which status may follow which. Legacy statuses stay so old rows keep working. */
 export const bookingTransitions: Record<string, readonly string[]> = {
   payment_pending: ['searching', 'payment_issue', 'cancelled', 'expired'],
-  payment_issue: ['payment_pending', 'searching', 'cancelled'],
+  payment_issue: ['payment_pending', 'searching', 'in_progress', 'cancelled'],
   searching: ['assigned', 'no_match', 'cancelled'],
   assigned: ['en_route', 'searching', 'cancelled'],
-  en_route: ['in_progress', 'completed_no_show', 'cancelled'],
+  en_route: ['in_progress', 'completed_no_show', 'payment_issue', 'searching', 'cancelled'],
   in_progress: ['completed'],
   completed: [],
   completed_no_show: [],
