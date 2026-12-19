@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { serviceOptions } from '../lib/leadRules.ts'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
+import { DispatchAdmin } from './DispatchAdmin.tsx'
 import { PhotographerAdmin } from './PhotographerAdmin.tsx'
 import { PricingAdmin } from './PricingAdmin.tsx'
 
@@ -249,10 +250,10 @@ function LeadLists({
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
-  const [tab, setTab] = useState<'photographers' | 'bookings' | 'pricing'>('photographers')
+  const [tab, setTab] = useState<'photographers' | 'bookings' | 'dispatch' | 'pricing'>('photographers')
   const tabs = (
     <div className="mt-10 flex gap-2" role="group" aria-label="Admin sections">
-      {(['photographers', 'bookings', 'pricing'] as const).map((value) => (
+      {(['photographers', 'bookings', 'dispatch', 'pricing'] as const).map((value) => (
         <button
           key={value}
           type="button"
@@ -271,6 +272,16 @@ function LeadLists({
         {tabs}
         <div className="mt-12">
           <PricingAdmin />
+        </div>
+      </>
+    )
+  }
+  if (tab === 'dispatch') {
+    return (
+      <>
+        {tabs}
+        <div className="mt-12">
+          <DispatchAdmin />
         </div>
       </>
     )

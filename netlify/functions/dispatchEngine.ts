@@ -347,12 +347,12 @@ export async function completeBooking(d: Deps, bookingId: string): Promise<boole
 
 // ---- Dropping out and timeouts ----
 
-async function unassign(d: Deps, booking: BookingRec, penalty: keyof Reliability): Promise<boolean> {
+async function unassign(d: Deps, booking: BookingRec, penalty: keyof Reliability | null): Promise<boolean> {
   if (!booking.assignedPhotographerId || !canTransition(booking.status, 'searching')) return false
   const reset = { status: 'searching', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, pinAttempts: 0 }
   if (!(await d.store.update(booking.id, reset, [booking.status]))) return false
-  await d.store.bump(booking.assignedPhotographerId, penalty)
-  await d.messenger.alertAdmin(`Photographer dropped ${booking.reference}`, `${penalty}: looking for another photographer.`)
+  if (penalty) await d.store.bump(booking.assignedPhotographerId, penalty)
+  await d.messenger.alertAdmin(`Photographer dropped ${booking.reference}`, `${penalty ?? 'admin re-dispatch'}: looking for another photographer.`)
   await dispatchStart(d, booking.id)
   return true
 }
@@ -362,6 +362,33 @@ export async function photographerCancels(d: Deps, bookingId: string, photograph
   const booking = await d.store.booking(bookingId)
   if (!booking || booking.assignedPhotographerId !== photographerId) return false
   return unassign(d, booking, 'cancelledAfterAccept')
+}
+
+/** Admin: start the search again. An assigned photographer is dropped without a penalty. */
+export async function redispatch(d: Deps, bookingId: string): Promise<boolean> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking) return false
+  if (booking.status === 'assigned' || booking.status === 'en_route') return unassign(d, booking, null)
+  if (booking.status === 'no_match') {
+    if (!(await move(d, bookingId, 'searching', { dispatchStartedAt: null, wave: 0 }))) return false
+  } else if (booking.status !== 'searching') return false
+  await dispatchStart(d, bookingId)
+  return true
+}
+
+/** The photographers who could take this booking now, best first. */
+export async function eligibleCandidates(d: Deps, booking: BookingRec, all?: Candidate[]): Promise<Candidate[]> {
+  return ranked((all ?? (await d.store.candidates())).filter((c) => isEligible(booking, c, d.messenger)))
+}
+
+/** Admin: give a searching booking to a chosen eligible photographer, as if they had accepted. */
+export async function manualAssign(d: Deps, bookingId: string, photographerId: string, etaMinutes: number): Promise<AcceptResult | { ok: false; error: 'not_searching' | 'not_eligible' }> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || booking.status !== 'searching') return { ok: false, error: 'not_searching' }
+  const chosen = (await eligibleCandidates(d, booking)).find((c) => c.id === photographerId)
+  if (!chosen) return { ok: false, error: 'not_eligible' }
+  const [offer] = await d.store.addOffers(bookingId, [photographerId], Math.min(booking.wave || 1, 2), new Date(d.now()))
+  return offer ? acceptOffer(d, offer.id, etaMinutes) : { ok: false, error: 'unknown_offer' }
 }
 
 async function noMatch(d: Deps, booking: BookingRec): Promise<void> {

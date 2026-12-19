@@ -1,0 +1,62 @@
+export const dispatchAdminActions = [
+  'assign', 'redispatch', 'simulate_accept', 'simulate_decline', 'simulate_checkin', 'simulate_pin', 'simulate_noshow', 'simulate_done',
+] as const
+
+export type DispatchAdminAction = (typeof dispatchAdminActions)[number]
+
+export const actionIsDispatchSimulation = (action: unknown): boolean => typeof action === 'string' && action.startsWith('simulate_')
+
+/** The Dispatch tab groups, in display order. */
+export const dispatchGroups = [
+  { label: 'Searching', statuses: ['searching'] },
+  { label: 'Assigned', statuses: ['assigned'] },
+  { label: 'En route', statuses: ['en_route'] },
+  { label: 'In progress', statuses: ['in_progress'] },
+  { label: 'Completed', statuses: ['completed', 'completed_no_show'] },
+  { label: 'No match', statuses: ['no_match'] },
+  { label: 'Payment issue', statuses: ['payment_issue'] },
+] as const
+
+export type DispatchOffer = {
+  id: string
+  photographerId: string
+  photographerName: string
+  wave: number
+  sentAt: string | null
+  respondedAt: string | null
+  response: string | null
+  etaMinutes: number | null
+}
+
+export type DispatchBooking = {
+  id: string
+  reference: string
+  status: string
+  service: string
+  hours: number
+  mode: string
+  startAt: string
+  placeName: string
+  mapUrl: string
+  customerName: string
+  customerPhone: string
+  assignedPhotographer: { id: string; name: string } | null
+  etaMinutes: number | null
+  checkedInAt: string | null
+  pinAttempts: number
+  capturedAmount: number
+  refundedAmount: number
+  currency: string
+  offers: DispatchOffer[]
+  eligible: { id: string; name: string; rating: number }[]
+}
+
+export type PhotographerDispatch = {
+  id: string
+  available: boolean
+  accepted: number
+  declined: number
+  ignored: number
+  cancelledAfterAccept: number
+  noShowByPhotographer: number
+}

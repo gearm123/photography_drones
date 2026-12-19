@@ -1,3 +1,4 @@
+import { PhotographerDispatchControls } from './DispatchAdmin.tsx'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { currencyOptions, parseRating, serviceOptions, specializationOptions, validatePhotographer, type FieldErrors } from '../lib/leadRules.ts'
 import {
@@ -352,6 +353,7 @@ function PhotographerDetail({
           ? 'Visible in the app. Email, WhatsApp, equipment, experience, and availability stay private.'
           : 'Hidden from the app until this application is approved. Email, WhatsApp, equipment, experience, and availability stay private.'}
       </p>
+      {lead.status === 'approved' ? <PhotographerDispatchControls id={lead.id} /> : null}
       <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
         <Detail label="Email">
           {lead.email ? (

@@ -1,0 +1,168 @@
+import { actionIsDispatchSimulation, type DispatchAdminAction } from '../../src/lib/dispatchAdmin.ts'
+import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
+import {
+  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, eligibleCandidates, enRoute, manualAssign, photographerAtLocation, redispatch,
+  type Deps,
+} from './dispatchEngine.ts'
+import { sqlDeps } from './dispatchStore.ts'
+import { json, readJson, saveFailed } from './leadHttp.ts'
+import { paypalSettings } from './paypal.ts'
+
+type Row = Record<string, unknown>
+const rows = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[]) : [])
+const text = (value: unknown) => (value == null ? '' : String(value))
+const iso = (value: unknown) => (value ? new Date(value as string | Date).toISOString() : null)
+
+/** Simulations move real bookings through the flow, including capturing money, so they are off against live PayPal. */
+const simulationAllowed = () => paypalSettings()?.env !== 'live'
+
+export async function listDispatch(db: QueryDatabase, deps: Deps = sqlDeps(db)): Promise<Response> {
+  try {
+    const found = rows(await db.sql`
+      SELECT b.*, p.name AS photographer_name FROM bookings b
+      LEFT JOIN photographer_leads p ON p.id = b.assigned_photographer_id
+      WHERE b.status IN ('searching', 'assigned', 'en_route', 'in_progress', 'payment_issue')
+        OR (b.status IN ('completed', 'completed_no_show', 'no_match') AND b.updated_at > now() - interval '2 days')
+      ORDER BY b.start_at, b.id
+      LIMIT 300
+    `)
+    const offers = rows(await db.sql`
+      SELECT o.*, p.name AS photographer_name FROM dispatch_offers o JOIN photographer_leads p ON p.id = o.photographer_id
+      WHERE o.booking_id IN (
+        SELECT id FROM bookings WHERE status IN ('searching', 'assigned', 'en_route', 'in_progress', 'payment_issue')
+          OR (status IN ('completed', 'completed_no_show', 'no_match') AND updated_at > now() - interval '2 days')
+      )
+      ORDER BY o.id
+    `)
+    const candidates = await deps.store.candidates()
+    const bookings = []
+    for (const row of found) {
+      const record = (await deps.store.booking(text(row.id)))!
+      const lat = row.lat == null ? null : Number(row.lat)
+      const lng = row.lng == null ? null : Number(row.lng)
+      bookings.push({
+        id: text(row.id),
+        reference: text(row.reference),
+        status: text(row.status),
+        service: text(row.service),
+        hours: Number(row.hours),
+        mode: text(row.mode),
+        startAt: iso(row.start_at),
+        placeName: text(row.place_name ?? row.meeting_point),
+        mapUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lat != null && lng != null ? `${lat},${lng}` : text(row.place_name ?? row.meeting_point))}`,
+        customerName: text(row.customer_name),
+        customerPhone: text(row.customer_phone),
+        assignedPhotographer: row.assigned_photographer_id == null ? null : { id: text(row.assigned_photographer_id), name: text(row.photographer_name) },
+        etaMinutes: row.eta_minutes == null ? null : Number(row.eta_minutes),
+        checkedInAt: iso(row.checked_in_at),
+        pinAttempts: Number(row.pin_attempts ?? 0),
+        capturedAmount: Number(row.captured_amount ?? 0),
+        refundedAmount: Number(row.refunded_amount ?? 0),
+        currency: text(row.currency),
+        offers: offers.filter((o) => text(o.booking_id) === text(row.id)).map((o) => ({
+          id: text(o.id), photographerId: text(o.photographer_id), photographerName: text(o.photographer_name), wave: Number(o.wave),
+          sentAt: iso(o.sent_at), respondedAt: iso(o.responded_at), response: o.response == null ? null : text(o.response),
+          etaMinutes: o.eta_minutes == null ? null : Number(o.eta_minutes),
+        })),
+        eligible: record.status === 'searching' ? (await eligibleCandidates(deps, record, candidates)).map((c) => ({ id: c.id, name: c.name, rating: c.rating })) : [],
+      })
+    }
+    return json(200, { bookings, simulation: simulationAllowed() })
+  } catch (error) {
+    return saveFailed('admin dispatch', error)
+  }
+}
+
+export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps = sqlDeps(db)): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Booking not found.' })
+  const action = parsed.body.action as DispatchAdminAction
+  if (actionIsDispatchSimulation(action) && !simulationAllowed()) return json(403, { error: 'Simulations are off while PayPal is live.' })
+  const fail = (message: string, status = 409) => json(status, { error: message })
+
+  try {
+    const booking = await deps.store.booking(id)
+    if (!booking) return json(404, { error: 'Booking not found.' })
+    const pending = (await deps.store.offers(id)).find((offer) => !offer.response)
+    const photographerId = booking.assignedPhotographerId
+
+    switch (action) {
+      case 'assign': {
+        const result = await manualAssign(deps, id, text(parsed.body.photographerId), Number(parsed.body.etaMinutes) || 20)
+        return result.ok ? json(200, { ok: true }) : fail(result.error === 'not_eligible' ? 'That photographer is not eligible for this booking.' : 'This booking is not searching.')
+      }
+      case 'redispatch':
+        return (await redispatch(deps, id)) ? json(200, { ok: true }) : fail('This booking cannot be re-dispatched from its status.')
+      case 'simulate_accept': {
+        if (!pending) return fail('There is no open offer to accept.')
+        const result = await acceptOffer(deps, pending.id, 20)
+        return result.ok ? json(200, { ok: true }) : fail(`The offer could not be accepted (${result.error}).`)
+      }
+      case 'simulate_decline':
+        return pending && (await declineOffer(deps, pending.id)) ? json(200, { ok: true }) : fail('There is no open offer to decline.')
+      case 'simulate_checkin': {
+        if (booking.lat == null || booking.lng == null) return fail('This booking has no coordinates to check in at.')
+        if (booking.status === 'assigned') await enRoute(deps, id)
+        const result = await photographerAtLocation(deps, id, booking.lat, booking.lng)
+        return result.within ? json(200, { ok: true }) : fail('The check-in was not recorded. The booking must be assigned or en route.')
+      }
+      case 'simulate_pin': {
+        if (booking.status === 'assigned') await enRoute(deps, id)
+        const result = photographerId && booking.pin ? await arriveBooking(deps, id, photographerId, booking.pin) : { ok: false as const, error: 'not_allowed' as const }
+        return result.ok ? json(200, { ok: true }) : fail(`The PIN step failed (${result.error}).`)
+      }
+      case 'simulate_noshow': {
+        // Pretend the check-in was 16 minutes ago so the 15 minute rule is met.
+        if (booking.status === 'en_route' && booking.checkedInAt) await deps.store.update(id, { checkedInAt: new Date(Date.now() - 16 * 60_000) }, ['en_route'])
+        const result = await customerNoShow(deps, id)
+        return result.ok ? json(200, { ok: true, fee: result.fee }) : fail('A no-show needs an en route booking that was checked in.')
+      }
+      case 'simulate_done':
+        return (await completeBooking(deps, id)) ? json(200, { ok: true }) : fail('Only an in-progress booking can be completed.')
+      default:
+        return json(400, { error: 'Unknown dispatch action.' })
+    }
+  } catch (error) {
+    return saveFailed('admin dispatch action', error)
+  }
+}
+
+/** Availability and reliability counters for every active photographer. */
+export async function listPhotographerDispatch(db: QueryDatabase): Promise<Response> {
+  try {
+    const found = rows(await db.sql`
+      SELECT l.id, COALESCE(av.available, false) AS available,
+        COALESCE(r.accepted, 0) AS accepted, COALESCE(r.declined, 0) AS declined, COALESCE(r.ignored, 0) AS ignored,
+        COALESCE(r.cancelled_after_accept, 0) AS cancelled_after_accept, COALESCE(r.no_show_by_photographer, 0) AS no_show_by_photographer
+      FROM photographer_leads l
+      LEFT JOIN photographer_availability av ON av.photographer_id = l.id
+      LEFT JOIN photographer_reliability r ON r.photographer_id = l.id
+    `)
+    return json(200, {
+      photographers: found.map((row) => ({
+        id: text(row.id), available: row.available === true, accepted: Number(row.accepted), declined: Number(row.declined), ignored: Number(row.ignored),
+        cancelledAfterAccept: Number(row.cancelled_after_accept), noShowByPhotographer: Number(row.no_show_by_photographer),
+      })),
+    })
+  } catch (error) {
+    return saveFailed('admin photographer dispatch', error)
+  }
+}
+
+export async function setAvailability(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id) || typeof parsed.body.available !== 'boolean') return json(400, { error: 'Send { available: true | false }.' })
+  try {
+    await db.sql`
+      INSERT INTO photographer_availability (photographer_id, available, updated_at) VALUES (${Number(id)}, ${parsed.body.available}, now())
+      ON CONFLICT (photographer_id) DO UPDATE SET available = EXCLUDED.available, updated_at = now()
+    `
+    return json(200, { ok: true })
+  } catch (error) {
+    return saveFailed('photographer availability', error)
+  }
+}
