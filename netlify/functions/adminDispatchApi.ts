@@ -4,7 +4,7 @@ import {
   acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, eligibleCandidates, enRoute, manualAssign, photographerAtLocation, redispatch,
   type Deps,
 } from './dispatchEngine.ts'
-import { sqlDeps } from './dispatchStore.ts'
+import { configuredDeps, sqlLineStore } from './lineStore.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paypalSettings } from './paypal.ts'
 
@@ -16,7 +16,7 @@ const iso = (value: unknown) => (value ? new Date(value as string | Date).toISOS
 /** Simulations move real bookings through the flow, including capturing money, so they are off against live PayPal. */
 const simulationAllowed = () => paypalSettings()?.env !== 'live'
 
-export async function listDispatch(db: QueryDatabase, deps: Deps = sqlDeps(db)): Promise<Response> {
+export async function listDispatch(db: QueryDatabase, deps: Deps = configuredDeps(db)): Promise<Response> {
   try {
     const found = rows(await db.sql`
       SELECT b.*, p.name AS photographer_name FROM bookings b
@@ -73,7 +73,7 @@ export async function listDispatch(db: QueryDatabase, deps: Deps = sqlDeps(db)):
   }
 }
 
-export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps = sqlDeps(db)): Promise<Response> {
+export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps = configuredDeps(db)): Promise<Response> {
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
   const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
@@ -133,7 +133,7 @@ export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps
 export async function listPhotographerDispatch(db: QueryDatabase): Promise<Response> {
   try {
     const found = rows(await db.sql`
-      SELECT l.id, COALESCE(av.available, false) AS available,
+      SELECT l.id, COALESCE(av.available, false) AS available, (av.channel IS NOT NULL) AS line_linked,
         COALESCE(r.accepted, 0) AS accepted, COALESCE(r.declined, 0) AS declined, COALESCE(r.ignored, 0) AS ignored,
         COALESCE(r.cancelled_after_accept, 0) AS cancelled_after_accept, COALESCE(r.no_show_by_photographer, 0) AS no_show_by_photographer
       FROM photographer_leads l
@@ -142,7 +142,7 @@ export async function listPhotographerDispatch(db: QueryDatabase): Promise<Respo
     `)
     return json(200, {
       photographers: found.map((row) => ({
-        id: text(row.id), available: row.available === true, accepted: Number(row.accepted), declined: Number(row.declined), ignored: Number(row.ignored),
+        id: text(row.id), available: row.available === true, lineLinked: row.line_linked === true, accepted: Number(row.accepted), declined: Number(row.declined), ignored: Number(row.ignored),
         cancelledAfterAccept: Number(row.cancelled_after_accept), noShowByPhotographer: Number(row.no_show_by_photographer),
       })),
     })
@@ -164,5 +164,17 @@ export async function setAvailability(req: Request, db: QueryDatabase): Promise<
     return json(200, { ok: true })
   } catch (error) {
     return saveFailed('photographer availability', error)
+  }
+}
+
+/** Unlinks a photographer's LINE account; they link again by typing their phone number. */
+export async function unlinkLine(req: Request, db: QueryDatabase): Promise<Response> {
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Photographer not found.' })
+  try {
+    await sqlLineStore(db).unlink(id)
+    return json(200, { ok: true })
+  } catch (error) {
+    return saveFailed('line unlink', error)
   }
 }

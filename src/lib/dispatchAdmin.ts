@@ -54,6 +54,7 @@ export type DispatchBooking = {
 export type PhotographerDispatch = {
   id: string
   available: boolean
+  lineLinked: boolean
   accepted: number
   declined: number
   ignored: number

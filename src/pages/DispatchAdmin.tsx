@@ -272,6 +272,19 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
     setBusy(false)
   }
 
+  async function unlink() {
+    if (!window.confirm('Unlink this photographer from LINE? They will have to link again with their phone number.')) return
+    setBusy(true)
+    setError('')
+    try {
+      await post(`/api/admin/dispatch/photographers/${id}/line-unlink`, {})
+      await load()
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The change failed.')
+    }
+    setBusy(false)
+  }
+
   return (
     <div className="mt-6 rounded-2xl border border-line p-4 text-sm">
       <h4 className="font-medium">Dispatch</h4>
@@ -283,6 +296,14 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void toggle()}>
               {info.available ? 'Set unavailable' : 'Set available'}
             </button>
+          </p>
+          <p className="mt-2">
+            LINE: {info.lineLinked ? 'linked' : 'not linked'}{' '}
+            {info.lineLinked ? (
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => void unlink()}>
+                Unlink LINE
+              </button>
+            ) : null}
           </p>
           <p className="mt-2 text-muted">
             Accepted {info.accepted} · Declined {info.declined} · Ignored {info.ignored} · Cancelled after accepting {info.cancelledAfterAccept} · Photographer no-shows {info.noShowByPhotographer}

@@ -1,0 +1,117 @@
+import { loadPricing } from '../../src/lib/pricing.ts'
+import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
+import { lineSettings, realLineApi } from './line.ts'
+import type { Earnings, LineStore } from './lineBot.ts'
+import { lineMessenger } from './lineBot.ts'
+import { logMessenger, sqlDeps, sqlStore } from './dispatchStore.ts'
+import type { BookingRec, Deps, Messenger } from './dispatchEngine.ts'
+
+type Row = Record<string, unknown>
+const rows = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[]) : [])
+const text = (value: unknown) => (value == null ? '' : String(value))
+
+export function sqlLineStore(db: QueryDatabase): LineStore {
+  const dispatch = sqlStore(db)
+  /** What the photographer earns for a booking: first-hour pay plus extra-hour pay, from the pricing config. */
+  const payFor = async (row: { country: string | null; service: string; hours: number }) => {
+    const pricing = await loadPricing(db, row.country ?? '')
+    const tier = pricing.tiers.find((item) => item.id === row.service)
+    return { amount: tier ? tier.payFirstHour + tier.payExtraHour * (row.hours - 1) : 0, currency: pricing.currency }
+  }
+  const bookingsOf = async (found: Row[]): Promise<BookingRec[]> =>
+    (await Promise.all(found.map((row) => dispatch.booking(text(row.id))))).filter((item): item is BookingRec => item !== null)
+
+  return {
+    async claimEvent(eventId) {
+      return rows(await db.sql`INSERT INTO line_webhook_events (event_id) VALUES (${eventId}) ON CONFLICT DO NOTHING RETURNING event_id`).length > 0
+    },
+    async byUser(userId) {
+      const row = rows(await db.sql`
+        SELECT l.id, l.name FROM photographer_availability av JOIN photographer_leads l ON l.id = av.photographer_id
+        WHERE av.channel = ${userId} LIMIT 1
+      `)[0]
+      return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '' } : null
+    },
+    async byPhone(digits) {
+      return rows(await db.sql`
+        SELECT l.id, l.name, av.channel FROM photographer_leads l LEFT JOIN photographer_availability av ON av.photographer_id = l.id
+        WHERE l.status = 'approved' AND regexp_replace(coalesce(l.phone_normalized, l.phone), '\\D', '', 'g') LIKE ${`%${digits}`}
+      `).map((row) => ({ id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '', linkedUser: row.channel == null ? null : text(row.channel) }))
+    },
+    async link(photographerId, userId) {
+      await db.sql`
+        INSERT INTO photographer_availability (photographer_id, channel, updated_at) VALUES (${Number(photographerId)}, ${userId}, now())
+        ON CONFLICT (photographer_id) DO UPDATE SET channel = EXCLUDED.channel, updated_at = now()
+      `
+    },
+    async unlink(photographerId) {
+      await db.sql`UPDATE photographer_availability SET channel = NULL, available = false, updated_at = now() WHERE photographer_id = ${Number(photographerId)}`
+    },
+    async setAvailable(photographerId, available) {
+      await db.sql`
+        INSERT INTO photographer_availability (photographer_id, available, updated_at) VALUES (${Number(photographerId)}, ${available}, now())
+        ON CONFLICT (photographer_id) DO UPDATE SET available = EXCLUDED.available, updated_at = now()
+      `
+    },
+    async getState(userId) {
+      const row = rows(await db.sql`SELECT state FROM line_state WHERE line_user_id = ${userId}`)[0]
+      return row ? text(row.state) : null
+    },
+    async setState(userId, state) {
+      if (state === null) await db.sql`DELETE FROM line_state WHERE line_user_id = ${userId}`
+      else {
+        await db.sql`
+          INSERT INTO line_state (line_user_id, state) VALUES (${userId}, ${state})
+          ON CONFLICT (line_user_id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()
+        `
+      }
+    },
+    async jobs(photographerId) {
+      return bookingsOf(rows(await db.sql`
+        SELECT id FROM bookings WHERE assigned_photographer_id = ${Number(photographerId)} AND status IN ('assigned', 'en_route', 'in_progress') ORDER BY start_at
+      `))
+    },
+    pay: (booking) => payFor(booking),
+    async earnings(photographerId): Promise<Earnings> {
+      const done = rows(await db.sql`
+        SELECT reference, country, service, hours FROM bookings
+        WHERE assigned_photographer_id = ${Number(photographerId)} AND status = 'completed' ORDER BY updated_at DESC LIMIT 200
+      `)
+      const paid = await Promise.all(done.map(async (row) => ({ reference: text(row.reference), ...(await payFor({ country: row.country == null ? null : text(row.country), service: text(row.service), hours: Number(row.hours) })) })))
+      return { total: paid.reduce((sum, item) => sum + item.amount, 0), count: paid.length, currency: paid[0]?.currency ?? 'THB', recent: paid.slice(0, 5).map((item) => ({ reference: item.reference, amount: item.amount })) }
+    },
+    async dueReminders(now) {
+      const found = rows(await db.sql`
+        SELECT b.id, av.channel FROM bookings b JOIN photographer_availability av ON av.photographer_id = b.assigned_photographer_id
+        WHERE b.status = 'assigned' AND b.mode = 'scheduled' AND b.reminder_sent_at IS NULL AND av.channel IS NOT NULL
+          AND b.start_at > ${new Date(now)} AND b.start_at <= ${new Date(now + 2 * 3_600_000)}
+      `)
+      const due = []
+      for (const row of found) {
+        const booking = await dispatch.booking(text(row.id))
+        if (booking) due.push({ booking, userId: text(row.channel) })
+      }
+      return due
+    },
+    async markReminded(bookingId) {
+      await db.sql`UPDATE bookings SET reminder_sent_at = now() WHERE id = ${Number(bookingId)}`
+    },
+  }
+}
+
+/** The messenger named by MESSENGER: "line" when it is configured, otherwise the "log" messenger. */
+export function messengerFor(db: QueryDatabase): Messenger {
+  const base = logMessenger(db)
+  const line = lineSettings()
+  if (process.env.MESSENGER?.trim() !== 'line') return base
+  if (!line) {
+    console.error('MESSENGER=line needs LINE_CHANNEL_SECRET and LINE_CHANNEL_ACCESS_TOKEN; using the log messenger.')
+    return base
+  }
+  return lineMessenger(base, realLineApi(line.token), sqlLineStore(db), () => Date.now())
+}
+
+/** Storage, payments and the configured messenger together: what every dispatch entry point runs with. */
+export function configuredDeps(db: QueryDatabase): Deps {
+  return sqlDeps(db, messengerFor(db))
+}

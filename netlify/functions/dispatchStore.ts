@@ -223,6 +223,6 @@ export function sqlPayments(db: QueryDatabase): Payments {
   }
 }
 
-export function sqlDeps(db: QueryDatabase): Deps {
-  return { store: sqlStore(db), messenger: logMessenger(db), payments: sqlPayments(db), now: () => Date.now() }
+export function sqlDeps(db: QueryDatabase, messenger: Messenger = logMessenger(db)): Deps {
+  return { store: sqlStore(db), messenger, payments: sqlPayments(db), now: () => Date.now() }
 }
