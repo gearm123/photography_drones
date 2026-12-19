@@ -46,7 +46,11 @@
       const services = { phone: 'Phone photography', camera: 'Camera photography', drone: 'Drone photography' }
       const messages = {
         requested: 'We have your request and will send you a payment link.',
-        payment_pending: 'Your payment link has been sent.',
+        payment_pending: 'Check the details, then pay to request this booking.',
+        searching: 'Paid. We are finding your photographer.',
+        assigned: 'A photographer is on the way to being ready for you.',
+        en_route: 'Your photographer is on the way.',
+        in_progress: 'Your shoot is in progress.',
         awaiting_payment: 'Check the details, then pay to request this booking.',
         authorized: 'Payment authorized. We have your booking and will be in touch.',
         confirmed: 'Your booking is confirmed.',
@@ -59,7 +63,7 @@
         byId('message').textContent = messages[booking.status] || booking.status
         byId('details').replaceChildren()
         const lines = [
-          ['Photographer', booking.photographerName],
+          ['Photographer', booking.photographer ? booking.photographer.firstName : 'Not assigned yet'],
           ['Service', services[booking.service] || booking.service],
           ['Starts', new Date(booking.startAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }) + ' (Thailand time)'],
           ['Hours', booking.hours],
@@ -143,7 +147,7 @@
         }
         const booking = await request(api + query)
         show(booking)
-        if (booking.status !== 'awaiting_payment') return
+        if (!booking.checkoutAvailable) return
         const checkout = await request(api + '/checkout' + query)
         if (checkout.provider === 'mock') {
           byId('message').textContent += ' This is a test payment; no money is taken.'

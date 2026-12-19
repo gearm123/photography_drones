@@ -5,6 +5,8 @@ const messages: Record<string, (b: Record<string, unknown>) => { title: string; 
     title: 'Your photographer is confirmed',
     body: `Tap to pay ฿${b.total_amount} and lock in your booking ${b.reference}.`,
   }),
+  searching: (b) => ({ title: 'Payment received', body: `${b.reference} is paid. We're finding your photographer.` }),
+  assigned: (b) => ({ title: 'Photographer assigned', body: `${b.reference} has a photographer. Tap to see details.` }),
   confirmed: (b) => ({ title: "You're booked!", body: `${b.reference} is confirmed. See you at ${b.meeting_point}.` }),
   cancelled: (b) => ({ title: 'Booking cancelled', body: `${b.reference} was cancelled.` }),
   completed: () => ({ title: 'Thanks for shooting with Tripframe', body: 'Your photos are on the way.' }),

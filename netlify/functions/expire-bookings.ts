@@ -9,7 +9,7 @@ export default async function handler(): Promise<void> {
       UPDATE bookings SET status = 'expired', updated_at = now()
       WHERE status = 'payment_pending'
         AND (COALESCE(payment_pending_at, updated_at) < now() - make_interval(secs => ${hours * 3600})
-          OR start_at < now() + interval '2 hours')
+          OR (mode = 'scheduled' AND start_at < now() + interval '2 hours'))
       RETURNING id
     `
     if (Array.isArray(expired) && expired.length > 0) console.log(`expired ${expired.length} unpaid booking(s)`)

@@ -1,9 +1,13 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { submitBookingForm, type BookingNotice } from '../../src/lib/netlifyForm.ts'
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import { paymentProviderName } from '../../src/lib/paymentLinks.ts'
 import { bookingTotal, loadPricing, serviceTierNames, toPublicPricing } from '../../src/lib/pricing.ts'
-import { toPublicPhotographer } from '../../src/lib/publicPhotographer.ts'
+import { scheduledStart } from '../../src/lib/bookingRequest.ts'
+import { canTransition } from '../../src/lib/bookingTransitions.ts'
+import { parseRating } from '../../src/lib/leadRules.ts'
+import { photoUrlFor } from '../../src/lib/photographerPhoto.ts'
+import { regionById, regionFor, type Region } from '../../src/lib/regions.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { EXPO_PUSH_TOKEN } from '../../src/lib/expoPush.ts'
 import { airwallexCheckout } from './airwallex.ts'
@@ -12,7 +16,8 @@ import { paymentProvider } from './paymentProvider.ts'
 
 type Row = Record<string, unknown>
 
-const HOUR = 60 * 60 * 1000
+/** A random four-digit PIN the customer tells the photographer on arrival. */
+const newPin = () => String(randomInt(0, 10000)).padStart(4, '0')
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const unavailable = () => json(503, { error: 'Payments are unavailable right now.' })
 const notFound = () => json(404, { error: 'Booking not found.' })
@@ -34,8 +39,17 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
   const customerName = read('customerName', 80, 2)
   const customerPhone = read('customerPhone', 40, 1)
   const customerEmail = read('customerEmail', 120)
-  const meetingPoint = read('meetingPoint', 300, 2)
-  const notes = read('notes', 1000)
+  const location = typeof body.location === 'object' && body.location !== null ? (body.location as Record<string, unknown>) : {}
+  const readLocation = (key: string, max: number, min = 0) => {
+    const value = typeof location[key] === 'string' ? (location[key] as string).trim().replace(/[<>]/g, '') : ''
+    if (value.length < min) fields[`location.${key}`] = 'This field is required.'
+    else if (value.length > max) fields[`location.${key}`] = `Use ${max} characters or fewer.`
+    return value
+  }
+  const placeName = readLocation('placeName', 300, 2)
+  const notes = readLocation('notes', 1000)
+  const mode = body.mode
+  if (mode !== 'now' && mode !== 'scheduled') fields.mode = 'Mode must be "now" or "scheduled".'
   const source = body.source == null || body.source === '' ? 'app' : body.source
   if (source !== 'web' && source !== 'app') fields.source = 'Source must be "web" or "app".'
   const pushToken = typeof body.pushToken === 'string' ? body.pushToken.trim() : ''
@@ -43,37 +57,38 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
   if (customerPhone && customerPhone.replace(/\D/g, '').length < 6) fields.customerPhone = 'Enter a phone number.'
   if (customerEmail && !EMAIL.test(customerEmail)) fields.customerEmail = 'Enter a valid email address.'
 
-  // A time zone is required, so the server cannot misread the customer's local time.
-  const rawStart = typeof body.startAt === 'string' ? body.startAt : ''
-  const startAt = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(rawStart) ? Date.parse(rawStart) : NaN
-  if (!(startAt >= Date.now() + HOUR && startAt <= Date.now() + 7 * 24 * HOUR)) {
-    fields.startAt = 'Choose a time between 1 hour and 7 days from now.'
+  // The region comes from the request, or from the nearest launch region within 80 km of the pin.
+  const lat = typeof location.lat === 'number' ? location.lat : NaN
+  const lng = typeof location.lng === 'number' ? location.lng : NaN
+  const hasPoint = Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180
+  let region: Region | null = null
+  if (body.regionId != null && body.regionId !== '') {
+    region = typeof body.regionId === 'string' ? regionById(body.regionId) : null
+    if (!region) fields.regionId = 'Unknown region.'
+  } else if (hasPoint) {
+    region = regionFor(lat, lng)
+    if (!region) fields['location'] = 'We do not operate in that area yet.'
+  }
+  if (!region && !fields.regionId && !fields.location) fields['location.lat'] = 'Send the location as lat and lng, or a regionId.'
+  if (body.regionId != null && body.regionId !== '' && !hasPoint && (location.lat != null || location.lng != null)) fields['location.lat'] = 'Enter a valid lat and lng.'
+
+  // 'now' means as soon as possible. A scheduled time without a zone is read in the region's time zone.
+  let startAt: Date | null = null
+  if (mode === 'now') startAt = new Date()
+  else if (mode === 'scheduled' && region) {
+    startAt = scheduledStart(body.startAt, region)
+    if (!startAt) fields.startAt = 'Choose a time between 1 hour and 72 hours from now.'
   }
 
   try {
-    const id = String(body.photographerId ?? '')
-    const found = /^\d{1,15}$/.test(id)
-      ? await db.sql`
-          SELECT photographer_id, display_name, location, working_areas, specialties, hourly_rate_cents, currency, portfolio_urls, active, rating, services
-          FROM photographer_profiles
-          WHERE photographer_id = ${Number(id)} AND active = true
-          LIMIT 1
-        `
-      : []
-    const row = rows(found)[0]
-    const photographer = row ? toPublicPhotographer(row) : null
-    if (!photographer) fields.photographerId = 'That photographer is not available.'
-
-    const pricing = toPublicPricing(await loadPricing(db, photographer?.country ?? ''))
+    const pricing = toPublicPricing(await loadPricing(db, region?.country ?? ''))
     const tier = pricing.tiers.find((item) => item.id === body.service)
-    if (!tier || (photographer && !photographer.services.includes(tier.id))) {
-      fields.service = 'Choose a service this photographer offers.'
-    }
+    if (!tier) fields.service = 'Choose a service.'
     const hours = typeof body.hours === 'number' ? body.hours : NaN
     if (!Number.isInteger(hours) || hours < pricing.minHours || hours > pricing.maxHours) {
       fields.hours = `Choose ${pricing.minHours} to ${pricing.maxHours} whole hours.`
     }
-    if (!photographer || !tier || Object.keys(fields).length > 0) {
+    if (!region || !startAt || !tier || Object.keys(fields).length > 0) {
       return json(400, { error: 'Check the highlighted fields.', fields })
     }
 
@@ -81,13 +96,15 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
     const token = randomBytes(24).toString('base64url')
     const inserted = await db.sql`
       INSERT INTO bookings (
-        customer_name, customer_phone, customer_email, photographer_id, region, country, service, hours,
-        hourly_price, total_amount, currency, start_at, meeting_point, notes, payment_provider, customer_token, status, push_token, source
+        customer_name, customer_phone, customer_email, region, region_id, country, service, hours,
+        hourly_price, total_amount, currency, start_at, mode, lat, lng, place_name, location_notes, meeting_point, notes,
+        payment_provider, customer_token, status, push_token, source, pin
       )
       VALUES (
-        ${customerName}, ${customerPhone}, ${customerEmail || null}, ${Number(photographer.id)}, ${photographer.region},
-        ${photographer.country}, ${tier.id}, ${hours}, ${tier.firstHourPrice}, ${total}, ${pricing.currency},
-        ${new Date(startAt)}, ${meetingPoint}, ${notes || null}, ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}, ${source}
+        ${customerName}, ${customerPhone}, ${customerEmail || null}, ${region.name}, ${region.id},
+        ${region.country}, ${tier.id}, ${hours}, ${tier.firstHourPrice}, ${total}, ${pricing.currency},
+        ${startAt}, ${mode}, ${hasPoint ? lat : null}, ${hasPoint ? lng : null}, ${placeName}, ${notes || null}, ${placeName}, ${notes || null},
+        ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}, ${source}, ${newPin()}
       )
       RETURNING *
     `
@@ -102,12 +119,13 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
     })
     await db.sql`UPDATE bookings SET payment_id = ${payment.paymentId}, updated_at = now() WHERE id = ${Number(bookingId)}`
     // No payment page will follow, so the request itself is what has to reach the admin.
-    if (provider.initialStatus === 'requested') await notify({ ...booking, photographer_name: photographer.name }, origin)
+    if (provider.name === 'manual') await notify(booking, origin)
     return json(200, {
       bookingId,
       reference: String(booking.reference),
       customerToken: token,
       checkoutUrl: payment.checkoutUrl,
+      status: String(booking.status),
       total,
       currency: pricing.currency,
     })
@@ -119,7 +137,7 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
 export async function readBooking(req: Request, db: QueryDatabase): Promise<Response> {
   try {
     const booking = await findBooking(req, db, 0)
-    return booking ? json(200, summary(booking)) : notFound()
+    return booking ? json(200, summary(booking, new URL(req.url).origin)) : notFound()
   } catch (error) {
     return saveFailed('booking lookup', error)
   }
@@ -163,29 +181,30 @@ export async function mockAuthorize(req: Request, db: QueryDatabase, origin: str
     if (!booking || booking.payment_provider !== 'mock') return notFound()
 
     const status = await authorizeBooking(booking, db, origin)
-    if (status !== 'authorized') return json(409, { error: 'This booking can no longer be paid.' })
-    return json(200, summary({ ...booking, status }))
+    if (status !== 'searching') return json(409, { error: 'This booking can no longer be paid.' })
+    return json(200, summary({ ...booking, status }, new URL(req.url).origin))
   } catch (error) {
     return saveFailed('booking payment', error)
   }
 }
 
 /**
- * Moves a booking from awaiting_payment to authorized and sends the email notice.
+ * Moves a booking from payment_pending to searching (paid) and sends the email notice.
  * The status condition makes a repeat change nothing and send nothing. Returns the status now stored.
  */
 export async function authorizeBooking(booking: Row, db: QueryDatabase, origin: string): Promise<string> {
+  if (!canTransition('payment_pending', 'searching')) return String(booking.status)
   const updated = await db.sql`
-    UPDATE bookings SET status = 'authorized', updated_at = now()
-    WHERE id = ${Number(booking.id)} AND status = 'awaiting_payment'
+    UPDATE bookings SET status = 'searching', paid_at = now(), updated_at = now()
+    WHERE id = ${Number(booking.id)} AND status = 'payment_pending'
     RETURNING id
   `
   if (rows(updated).length === 0) {
     const current = await db.sql`SELECT status FROM bookings WHERE id = ${Number(booking.id)}`
     return String(rows(current)[0]?.status)
   }
-  await notify({ ...booking, status: 'authorized' }, origin)
-  return 'authorized'
+  await notify({ ...booking, status: 'searching' }, origin)
+  return 'searching'
 }
 
 /** A failed email never fails the booking; it is already saved and listed in /admin. */
@@ -199,7 +218,7 @@ export async function readCheckout(req: Request, db: QueryDatabase): Promise<Res
   try {
     const booking = await findBooking(req, db, 1)
     if (!booking) return notFound()
-    if (booking.status !== 'awaiting_payment') return json(409, { error: 'This booking can no longer be paid.' })
+    if (booking.status !== 'payment_pending') return json(409, { error: 'This booking can no longer be paid.' })
     if (booking.payment_provider === 'mock') return json(200, { provider: 'mock' })
     const checkout = booking.payment_id ? await airwallexCheckout(String(booking.payment_id)) : null
     if (!checkout) return unavailable()
@@ -221,9 +240,12 @@ async function findBooking(req: Request, db: QueryDatabase, tail: number): Promi
   const id = url.pathname.split('/').filter(Boolean).at(-1 - tail) ?? ''
   if (!/^\d{1,15}$/.test(id)) return null
   const found = await db.sql`
-    SELECT b.*, p.name AS photographer_name
+    SELECT b.*, p.name AS photographer_name, p.phone AS photographer_phone, p.phone_normalized AS photographer_phone_normalized,
+      pp.rating AS photographer_rating, ph.version AS photographer_photo_version
     FROM bookings b
-    JOIN photographer_leads p ON p.id = b.photographer_id
+    LEFT JOIN photographer_leads p ON p.id = b.assigned_photographer_id
+    LEFT JOIN photographer_profiles pp ON pp.photographer_id = p.id
+    LEFT JOIN photographer_photos ph ON ph.photographer_id = p.id
     WHERE b.id = ${Number(id)}
     LIMIT 1
   `
@@ -234,20 +256,47 @@ async function findBooking(req: Request, db: QueryDatabase, tail: number): Promi
   return expected.length === sent.length && timingSafeEqual(expected, sent) ? booking : null
 }
 
-function summary(booking: Row) {
+/** Statuses from which the customer may see who their photographer is. */
+const photographerVisible = ['assigned', 'en_route', 'in_progress', 'completed', 'completed_no_show', 'confirmed']
+
+function summary(booking: Row, origin = '') {
   const link = booking.status === 'payment_pending' && booking.payment_link ? String(booking.payment_link) : null
+  const num = (value: unknown) => (value == null ? null : Number(value))
+  const assigned = booking.assigned_photographer_id != null && photographerVisible.includes(String(booking.status))
+  // Only the assigned photographer, only after assignment: first name, photo, rating and a WhatsApp link.
+  const phone = String(booking.photographer_phone_normalized || bestEffortPhone(String(booking.photographer_phone ?? '')) || '').replace(/\D/g, '')
+  const photographer = assigned
+    ? {
+        firstName: String(booking.photographer_name ?? '').trim().split(/\s+/)[0] ?? '',
+        photoUrl: origin ? photoUrlFor(origin, String(booking.assigned_photographer_id), booking.photographer_photo_version) : null,
+        rating: parseRating(String(booking.photographer_rating ?? '')),
+        whatsappUrl: phone ? `https://wa.me/${phone}` : null,
+      }
+    : null
   return {
     reference: String(booking.reference),
     paymentLink: link,
     paymentProviderName: link ? paymentProviderName(link) : null,
+    checkoutAvailable: booking.status === 'payment_pending' && (booking.payment_provider === 'mock' || booking.payment_provider === 'airwallex'),
     status: String(booking.status),
     total: Number(booking.total_amount),
     currency: String(booking.currency),
     service: String(booking.service),
     hours: Number(booking.hours),
+    mode: String(booking.mode),
     startAt: new Date(booking.start_at as string | Date).toISOString(),
-    meetingPoint: String(booking.meeting_point),
-    photographerName: String(booking.photographer_name),
+    regionId: booking.region_id == null ? null : String(booking.region_id),
+    location: {
+      lat: num(booking.lat),
+      lng: num(booking.lng),
+      placeName: String(booking.place_name ?? booking.meeting_point ?? ''),
+      notes: booking.location_notes == null ? null : String(booking.location_notes),
+    },
+    etaMinutes: num(booking.eta_minutes),
+    pin: booking.pin == null ? null : String(booking.pin),
+    rating: num(booking.rating),
+    ratingComment: booking.rating_comment == null ? null : String(booking.rating_comment),
+    photographer,
   }
 }
 
@@ -261,16 +310,16 @@ function toNotice(booking: Row): BookingNotice {
     customerName: text(booking.customer_name),
     phone: text(booking.customer_phone),
     email: text(booking.customer_email),
-    photographer: view.photographerName,
-    photographerId: text(booking.photographer_id),
+    photographer: 'Not assigned yet',
+    photographerId: text(booking.assigned_photographer_id),
     region: [booking.region, booking.country].map(text).filter(Boolean).join(', '),
     service: serviceTierNames[view.service as keyof typeof serviceTierNames] ?? view.service,
     hours: String(view.hours),
     // The launch market is Thailand, so the email shows Thai time.
-    startAt: `${new Date(view.startAt).toLocaleString('en-GB', { timeZone: 'Asia/Bangkok' })} (Thailand time)`,
+    startAt: `${view.mode === 'now' ? 'ASAP, ' : ''}${new Date(view.startAt).toLocaleString('en-GB', { timeZone: 'Asia/Bangkok' })} (Thailand time)`,
     total: `${view.total} ${view.currency}`,
-    meetingPoint: text(booking.meeting_point),
-    notes: text(booking.notes),
+    meetingPoint: view.location.placeName,
+    notes: view.location.notes ?? '',
   }
 }
 

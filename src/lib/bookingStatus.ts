@@ -1,10 +1,19 @@
+import { canTransition } from './bookingTransitions.ts'
+
 export const bookingStatuses = [
-  { value: 'requested', label: 'Requested' },
   { value: 'payment_pending', label: 'Payment pending' },
+  { value: 'searching', label: 'Searching' },
+  { value: 'assigned', label: 'Assigned' },
+  { value: 'en_route', label: 'En route' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'completed_no_show', label: 'Completed (no-show)' },
+  { value: 'payment_issue', label: 'Payment issue' },
+  { value: 'no_match', label: 'No match' },
+  { value: 'requested', label: 'Requested' },
   { value: 'awaiting_payment', label: 'Awaiting payment' },
   { value: 'authorized', label: 'Authorized' },
   { value: 'confirmed', label: 'Confirmed' },
-  { value: 'completed', label: 'Completed' },
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'expired', label: 'Expired' },
 ] as const
@@ -12,19 +21,22 @@ export const bookingStatuses = [
 export type BookingStatus = (typeof bookingStatuses)[number]['value']
 
 export const bookingActions = [
-  { value: 'paypal_confirm', label: 'Photographer confirmed', from: ['requested'], to: 'payment_pending' },
-  { value: 'send_link', label: 'Send payment link', from: ['requested'], to: 'payment_pending' },
+  { value: 'paypal_confirm', label: 'Photographer confirmed', from: ['requested', 'payment_pending'], to: 'payment_pending' },
+  { value: 'send_link', label: 'Send payment link', from: ['requested', 'payment_pending'], to: 'payment_pending' },
   { value: 'replace_link', label: 'Replace link', from: ['payment_pending'], to: 'payment_pending' },
-  { value: 'mark_paid', label: 'Mark as paid', from: ['payment_pending'], to: 'confirmed' },
+  { value: 'mark_paid', label: 'Mark as paid', from: ['payment_pending', 'payment_issue'], to: 'searching' },
   { value: 'confirm', label: 'Confirm', from: ['authorized'], to: 'confirmed' },
-  { value: 'cancel', label: 'Cancel', from: ['requested', 'payment_pending', 'awaiting_payment', 'authorized', 'confirmed'], to: 'cancelled' },
-  { value: 'complete', label: 'Complete', from: ['confirmed'], to: 'completed' },
+  { value: 'cancel', label: 'Cancel', from: ['requested', 'payment_pending', 'payment_issue', 'searching', 'assigned', 'en_route', 'no_match', 'awaiting_payment', 'authorized', 'confirmed'], to: 'cancelled' },
+  { value: 'complete', label: 'Complete', from: ['confirmed', 'in_progress'], to: 'completed' },
 ] as const satisfies readonly { value: string; label: string; from: readonly BookingStatus[]; to: BookingStatus }[]
 
 export type BookingAction = (typeof bookingActions)[number]['value']
 
 export function actionAllowed(action: BookingAction, status: string): boolean {
-  return bookingActions.some((rule) => rule.value === action && (rule.from as readonly string[]).includes(status))
+  // Keeping the status (replacing a link) is not a transition.
+  return bookingActions.some(
+    (rule) => rule.value === action && (rule.from as readonly string[]).includes(status) && (rule.to === status || canTransition(status, rule.to)),
+  )
 }
 
 export function bookingStatusLabel(value: string): string {

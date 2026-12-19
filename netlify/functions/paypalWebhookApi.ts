@@ -62,13 +62,13 @@ export async function paypalWebhook(req: Request, db: QueryDatabase): Promise<Re
     }
     // The status condition makes a repeated event change nothing and send nothing.
     const updated = await db.sql`
-      UPDATE bookings SET status = 'confirmed', paid_at = now(), updated_at = now()
+      UPDATE bookings SET status = 'searching', paid_at = now(), updated_at = now()
       WHERE id = ${Number(booking.id)} AND status = 'payment_pending'
       RETURNING id
     `
     if (Array.isArray(updated) && updated.length > 0) {
-      await sendBookingPush(booking, 'confirmed')
-    } else if (booking.status !== 'confirmed' && booking.status !== 'completed') {
+      await sendBookingPush(booking, 'searching')
+    } else if (!['searching', 'assigned', 'en_route', 'in_progress', 'completed', 'completed_no_show', 'confirmed'].includes(String(booking.status))) {
       await flag(db, booking, `PayPal payment arrived while the booking was ${String(booking.status)}. Refund or reopen it manually.`)
     }
     return json(200, { ok: true })

@@ -18,7 +18,7 @@ export async function listBookings(req: Request, db: QueryDatabase): Promise<Res
     const found = await db.sql`
       SELECT b.*, p.name AS photographer_name, p.phone AS photographer_phone, p.phone_normalized AS photographer_phone_normalized
       FROM bookings b
-      JOIN photographer_leads p ON p.id = b.photographer_id
+      LEFT JOIN photographer_leads p ON p.id = COALESCE(b.assigned_photographer_id, b.photographer_id)
       WHERE ${status} = '' OR b.status = ${status}
       ORDER BY b.created_at DESC, b.id DESC
       LIMIT 500

@@ -31,7 +31,7 @@ export async function airwallexWebhook(req: Request, db: QueryDatabase, origin: 
   }
   const name = event?.name
   const intentId = event?.data?.object?.id
-  // A failed attempt leaves the intent payable, so the booking stays awaiting_payment.
+  // A failed attempt leaves the intent payable, so the booking stays payment_pending.
   if (
     (name !== 'payment_intent.requires_capture' && name !== 'payment_intent.cancelled') ||
     typeof intentId !== 'string'
@@ -43,7 +43,7 @@ export async function airwallexWebhook(req: Request, db: QueryDatabase, origin: 
     const found = await db.sql`
       SELECT b.*, p.name AS photographer_name
       FROM bookings b
-      JOIN photographer_leads p ON p.id = b.photographer_id
+      LEFT JOIN photographer_leads p ON p.id = COALESCE(b.assigned_photographer_id, b.photographer_id)
       WHERE b.payment_id = ${intentId} AND b.payment_provider = 'airwallex'
       LIMIT 1
     `
@@ -55,7 +55,7 @@ export async function airwallexWebhook(req: Request, db: QueryDatabase, origin: 
       // Also covers a hold that expired before it was captured.
       await db.sql`
         UPDATE bookings SET status = 'cancelled', updated_at = now()
-        WHERE id = ${Number(booking.id)} AND status IN ('awaiting_payment', 'authorized')
+        WHERE id = ${Number(booking.id)} AND status IN ('payment_pending', 'awaiting_payment', 'authorized')
       `
       return json(200, { ok: true })
     }

@@ -121,7 +121,7 @@ export async function verifyPaypalWebhook(s: Settings, headers: Headers, event: 
 /** Orders are created by the admin "Photographer confirmed" action, so this provider only needs to close bookings. */
 export const paypalProvider: PaymentProvider = {
   name: 'paypal',
-  initialStatus: 'requested',
+  initialStatus: 'payment_pending',
   async createPayment() {
     return { paymentId: null, checkoutUrl: null }
   },

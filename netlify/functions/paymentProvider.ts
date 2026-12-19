@@ -12,7 +12,7 @@ export type Booking = {
 export type PaymentProvider = {
   name: string
   /** The status a new booking starts in. */
-  initialStatus: 'requested' | 'awaiting_payment'
+  initialStatus: 'payment_pending'
   createPayment(booking: Booking): Promise<{ paymentId: string | null; checkoutUrl: string | null }>
   capture(booking: Booking): Promise<void>
   cancel(booking: Booking): Promise<void>
@@ -20,7 +20,7 @@ export type PaymentProvider = {
 
 const mock: PaymentProvider = {
   name: 'mock',
-  initialStatus: 'awaiting_payment',
+  initialStatus: 'payment_pending',
   async createPayment(booking) {
     return { paymentId: `mock_${booking.id}`, checkoutUrl: `/pay/${booking.id}?token=${booking.customerToken}` }
   },
@@ -31,7 +31,7 @@ const mock: PaymentProvider = {
 /** Payment happens outside the site: the admin sends a payment link and marks it paid. */
 const manual: PaymentProvider = {
   name: 'manual',
-  initialStatus: 'requested',
+  initialStatus: 'payment_pending',
   async createPayment() {
     return { paymentId: null, checkoutUrl: null }
   },

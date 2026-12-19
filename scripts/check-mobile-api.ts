@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import adminLeads from '../netlify/functions/admin-leads.ts'
+import { createBooking, readBooking } from '../netlify/functions/bookingApi.ts'
+import { canTransition } from '../src/lib/bookingTransitions.ts'
+import { regionFor } from '../src/lib/regions.ts'
+import { scheduledStart } from '../src/lib/bookingRequest.ts'
 import { handlePublicPhotographers, type QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
 import { bookingTotal, clearPricingCache, defaultPricing, loadPricing, pricingWarnings, publicPricing, toPublicPricing, validatePricing } from '../src/lib/pricing.ts'
 import { profileVisibility } from '../src/lib/publicPhotographer.ts'
@@ -51,6 +55,72 @@ clearPricingCache()
 assert.equal((await loadPricing(noRows, 'Fiji')).tiers[0]?.firstHourPrice, 1150)
 assert.equal((await loadPricing(failing, 'Fiji2')).tiers[0]?.firstHourPrice, 1150)
 clearPricingCache()
+
+
+// Dispatch bookings: regions, start window, status machine, and what the public booking read reveals.
+const samui = { lat: 9.55, lng: 100.03 }
+assert.equal(regionFor(samui.lat, samui.lng)?.id, 'koh-samui')
+assert.equal(regionFor(40.4, -3.7), null)
+const region = regionFor(samui.lat, samui.lng)!
+const hoursFromNow = (h: number) => new Date(Date.now() + h * 3600_000)
+assert.ok(scheduledStart(hoursFromNow(2).toISOString(), region))
+assert.equal(scheduledStart(hoursFromNow(0.5).toISOString(), region), null)
+assert.equal(scheduledStart(hoursFromNow(73).toISOString(), region), null)
+assert.equal(scheduledStart('not a date', region), null)
+// No zone: read as Bangkok time (UTC+7).
+const bangkokLocal = new Date(Date.now() + 5 * 3600_000 + 7 * 3600_000).toISOString().slice(0, 16)
+assert.ok(Math.abs(scheduledStart(bangkokLocal, region)!.getTime() - (Date.now() + 5 * 3600_000)) < 60_000)
+assert.equal(canTransition('payment_pending', 'searching'), true)
+assert.equal(canTransition('searching', 'assigned'), true)
+assert.equal(canTransition('searching', 'completed'), false)
+assert.equal(canTransition('completed', 'cancelled'), false)
+
+process.env.PAYMENT_PROVIDER = 'mock'
+const stored: Record<string, unknown>[] = []
+const bookingDb: QueryDatabase = {
+  async sql(strings, ...values) {
+    const text = strings.join(' ')
+    if (text.includes('INSERT INTO bookings')) {
+      const row = { id: 1, reference: 'TF-4821', status: 'payment_pending', payment_provider: 'mock', total_amount: values[9], currency: 'THB', service: values[6], hours: values[7], start_at: values[11], mode: values[12], region_id: values[4], lat: values[13], lng: values[14], place_name: values[15], location_notes: values[16], pin: values[24], customer_token: values[20] }
+      stored.push(row)
+      return [row]
+    }
+    if (text.includes('FROM bookings b')) return stored.map((row) => ({ ...row, ...extra }))
+    return []
+  },
+}
+let extra: Record<string, unknown> = {}
+const post = (body: unknown) => createBooking(new Request('http://x/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), bookingDb, 'http://x')
+const request = { service: 'drone', hours: 2, mode: 'scheduled', startAt: hoursFromNow(3).toISOString(), location: { ...samui, placeName: 'Chaweng Beach', notes: 'By the pier' }, customerName: 'Tess', customerPhone: '+66812345678' }
+assert.equal((await post({ ...request, startAt: hoursFromNow(80).toISOString() })).status, 400)
+assert.equal((await post({ ...request, startAt: undefined })).status, 400)
+assert.equal((await post({ ...request, location: { ...request.location, lat: 40.4, lng: -3.7 } })).status, 400)
+assert.equal((await post({ ...request, mode: 'later' })).status, 400)
+const made = await post(request)
+assert.equal(made.status, 200)
+const madeBody = (await made.json()) as { bookingId: string; customerToken: string; total: number }
+assert.equal(madeBody.total, 4500)
+assert.match(String(stored[0]?.pin), /^\d{4}$/)
+assert.equal(stored[0]?.region_id, 'koh-samui')
+assert.equal((await post({ ...request, mode: 'now', startAt: undefined })).status, 200)
+assert.equal(stored[1]?.mode, 'now')
+
+const read = async () => {
+  const response = await readBooking(new Request(`http://x/api/bookings/1?token=${madeBody.customerToken}`), bookingDb)
+  return (await response.json()) as Record<string, any>
+}
+const searching = { status: 'searching', photographer_name: 'Ada Lens', assigned_photographer_id: null, photographer_phone_normalized: '+66811111111' }
+extra = searching
+let seen = await read()
+assert.equal(seen.pin, stored[0]?.pin)
+assert.equal(seen.photographer, null)
+assert.equal(JSON.stringify(seen).includes('Ada'), false)
+extra = { ...searching, status: 'assigned', assigned_photographer_id: 9, photographer_rating: '4.5', photographer_photo_version: 17 }
+seen = await read()
+assert.deepEqual(seen.photographer, { firstName: 'Ada', photoUrl: 'http://x/api/photographer-photo/9?v=17', rating: 4.5, whatsappUrl: 'https://wa.me/66811111111' })
+assert.equal(seen.location.placeName, 'Chaweng Beach')
+const wrong = await readBooking(new Request('http://x/api/bookings/1?token=nope'), bookingDb)
+assert.equal(wrong.status, 404)
 
 const pending = profileVisibility(privateLead)
 assert.equal(pending.publish, false)
