@@ -51,12 +51,15 @@ export function DispatchAdmin() {
     if (confirm && !window.confirm(confirm)) return
     setBusy(`${booking.id}:${label}`)
     setError('')
+    let failed = ''
     try {
       await send()
     } catch (problem) {
-      setError(`${booking.reference}: ${problem instanceof Error ? problem.message : 'The action failed.'}`)
+      failed = `${booking.reference}: ${problem instanceof Error ? problem.message : 'The action failed.'}`
     }
+    // Reloading clears the error line, so show the failure again afterwards.
     await load()
+    if (failed) setError(failed)
     setBusy('')
   }
 

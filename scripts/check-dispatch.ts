@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { dispatchAction } from '../netlify/functions/adminDispatchApi.ts'
 import {
   acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, photographerAtLocation,
   photographerCancels, ranked, retryPayment, tick,
@@ -358,6 +359,19 @@ clock += 6 * HOUR
 await tick(w.deps)
 assert.equal(w.store.bookings.get('1')!.status, 'no_match')
 assert.equal(w.log.voided, 1)
+
+// ---- Admin "Simulate accept" with no open offer assigns the test photographer ----
+const simulate = (db: unknown, deps: Deps) =>
+  dispatchAction(new Request('http://x/api/admin/dispatch/1/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'simulate_accept' }) }), db as never, deps)
+w = world([booking()], [photographer(7, { location: 'Phuket' })])
+const noTester = await simulate({ async sql() { return [] } }, w.deps)
+assert.equal(noTester.status, 409)
+assert.match(((await noTester.json()) as { error: string }).error, /Gil Akrish \(TEST\)/)
+assert.equal(w.store.bookings.get('1')!.status, 'searching')
+const withTester = await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)
+assert.equal(withTester.status, 200, 'assigned although nobody is eligible and no offer exists')
+assert.deepEqual([w.store.bookings.get('1')!.status, w.store.bookings.get('1')!.assignedPhotographerId], ['assigned', '7'])
+assert.equal((await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)).status, 409, 'a second accept reports an error')
 
 assert.equal(dispatchConfig.checkInRadiusMeters, 300)
 console.log('dispatch engine checks passed')

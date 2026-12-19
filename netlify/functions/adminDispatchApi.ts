@@ -100,8 +100,15 @@ export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps
       case 'redispatch':
         return (await redispatch(deps, id)) ? json(200, { ok: true }) : fail('This booking cannot be re-dispatched from its status.')
       case 'simulate_accept': {
-        if (!pending) return fail('There is no open offer to accept.')
-        const result = await acceptOffer(deps, pending.id, 20)
+        let offerId = pending?.id
+        if (!offerId) {
+          // Test mode: with no open offer, give the approved test photographer the booking directly.
+          const tester = rows(await db.sql`SELECT id FROM photographer_leads WHERE name = 'Gil Akrish (TEST)' AND status = 'approved' LIMIT 1`)[0]
+          if (!tester) return fail('There is no open offer, and the approved test photographer "Gil Akrish (TEST)" was not found.')
+          offerId = (await deps.store.addOffers(id, [text(tester.id)], 1, new Date()))[0]?.id
+        }
+        if (!offerId) return fail('There is no open offer to accept.')
+        const result = await acceptOffer(deps, offerId, 20)
         return result.ok ? json(200, { ok: true }) : fail(`The offer could not be accepted (${result.error}).`)
       }
       case 'simulate_decline':
