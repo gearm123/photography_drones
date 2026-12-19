@@ -157,6 +157,7 @@ export function BookingAdmin() {
                 <Item label="Starts (Thailand time)">{formatWhen(booking.startAt, 'Asia/Bangkok')}</Item>
                 <Item label="Meeting point">{booking.meetingPoint}</Item>
                 <Item label="Notes">{booking.notes || 'None'}</Item>
+                {booking.reviewNote ? <Item label="Needs review">{booking.reviewNote}</Item> : null}
                 <Item label="Created">{formatWhen(booking.createdAt)}</Item>
                 {booking.paymentLink ? (
                   <Item label="Payment link">

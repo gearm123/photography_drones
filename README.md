@@ -88,6 +88,13 @@ Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` i
 - `AIRWALLEX_CLIENT_ID` and `AIRWALLEX_API_KEY`
 - `AIRWALLEX_WEBHOOK_SECRET` â€” shown when you register the webhook
 
+PayPal (optional, alongside the manual payment link):
+- `PAYPAL_ENV` — `sandbox` (api-m.sandbox.paypal.com) or `live` (api-m.paypal.com)
+- `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`
+- `PAYPAL_WEBHOOK_ID` — shown when you register the webhook
+
+In `/admin` > Bookings, **Photographer confirmed** on a requested booking creates a PayPal order, stores its approval link as the payment link, sets the booking to payment pending, and sends the push notification. **Send payment link** stays as the manual fallback. Register the webhook `https://photography-invite.netlify.app/api/paypal-webhook` in PayPal with the events `CHECKOUT.ORDER.APPROVED` (the server captures the order) and `PAYMENT.CAPTURE.COMPLETED` (the booking becomes confirmed and paid). A payment whose amount or currency does not match the booking is not confirmed; it is flagged as **Needs review** on the booking. Refunds stay manual in PayPal. Customers land on `/pay/done` after paying.
+
 In the Airwallex dashboard:
 
 - Register the webhook URL `https://photography-invite.netlify.app/api/airwallex-webhook` for `payment_intent.requires_capture` and `payment_intent.cancelled`.

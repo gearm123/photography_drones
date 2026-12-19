@@ -1,4 +1,5 @@
 import { airwallexProvider } from './airwallex.ts'
+import { paypalProvider } from './paypal.ts'
 
 export type Booking = {
   id: string
@@ -44,6 +45,8 @@ const manual: PaymentProvider = {
  */
 export function paymentProvider(name = process.env.PAYMENT_PROVIDER?.trim() || 'manual'): PaymentProvider | null {
   if (name === 'manual') return manual
+  // Closing a PayPal booking needs no PayPal call, so this works even when PayPal is not configured.
+  if (name === 'paypal') return paypalProvider
   if (name === 'airwallex') return airwallexProvider()
   return name === 'mock' ? mock : null
 }

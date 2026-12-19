@@ -12,6 +12,7 @@ export const bookingStatuses = [
 export type BookingStatus = (typeof bookingStatuses)[number]['value']
 
 export const bookingActions = [
+  { value: 'paypal_confirm', label: 'Photographer confirmed', from: ['requested'], to: 'payment_pending' },
   { value: 'send_link', label: 'Send payment link', from: ['requested'], to: 'payment_pending' },
   { value: 'replace_link', label: 'Replace link', from: ['payment_pending'], to: 'payment_pending' },
   { value: 'mark_paid', label: 'Mark as paid', from: ['payment_pending'], to: 'confirmed' },
@@ -49,4 +50,5 @@ export type AdminBooking = {
   startAt: string
   meetingPoint: string
   notes: string
+  reviewNote: string
 }

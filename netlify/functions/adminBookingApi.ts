@@ -5,6 +5,7 @@ import { checkPaymentLink, PAYMENT_LINK_DOMAINS } from '../../src/lib/paymentLin
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paymentProvider } from './paymentProvider.ts'
+import { createPaypalOrder, paypalSettings } from './paypal.ts'
 
 type Row = Record<string, unknown>
 
@@ -51,6 +52,9 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
       return json(409, { error: `"${rule.label}" is not possible for a booking that is ${bookingStatusLabel(current).toLowerCase()}.` })
     }
 
+    const paypal = rule.value === 'paypal_confirm' ? paypalSettings() : null
+    if (rule.value === 'paypal_confirm' && !paypal) return json(503, { error: 'PayPal is not configured.' })
+
     const usesProvider = rule.value === 'confirm' || (rule.value === 'cancel' && current !== 'confirmed')
     const provider = usesProvider ? paymentProvider(String(booking.payment_provider)) : null
     if (usesProvider && !provider) {
@@ -68,6 +72,24 @@ export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Res
       RETURNING id
     `
     if (rows(claimed).length === 0) return json(409, { error: 'That booking changed. Refresh and try again.' })
+
+    if (paypal) {
+      try {
+        const order = await createPaypalOrder(paypal, {
+          reference: String(booking.reference),
+          totalAmount: Number(booking.total_amount),
+          currency: String(booking.currency),
+        })
+        await db.sql`
+          UPDATE bookings SET payment_provider = 'paypal', payment_id = ${order.orderId}, payment_link = ${order.approveUrl}, updated_at = now()
+          WHERE id = ${Number(id)}
+        `
+      } catch (error) {
+        console.error(`booking paypal order failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+        await db.sql`UPDATE bookings SET status = ${current}, updated_at = now() WHERE id = ${Number(id)}`
+        return json(502, { error: 'PayPal refused. The booking was not changed.' })
+      }
+    }
 
     if (provider) {
       const payment = {
@@ -129,6 +151,7 @@ function toAdminBooking(row: Row): AdminBooking {
     startAt: when(row.start_at),
     meetingPoint: text(row.meeting_point),
     notes: text(row.notes),
+    reviewNote: text(row.review_note),
   }
 }
 
