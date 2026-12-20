@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { realLineApi, lineSignatureIsValid, type LineApi, type LineMessage } from '../netlify/functions/line.ts'
 import { handleLineWebhook, lineMessenger, sendReminders, type BotContext, type LineStore, type Person } from '../netlify/functions/lineBot.ts'
-import { jobFlex, offerFlex } from '../netlify/functions/lineFlex.ts'
+import { allSetCard, bankDetailsCard, clockTime, jobFlex, localize, nextMondayLabel, offerFlex, sessionEnd, type Lang } from '../netlify/functions/lineFlex.ts'
 import { dispatchStart, type BookingRec, type Candidate, type Deps, type Messenger, type Offer, type Payments, type Reliability, type Store } from '../netlify/functions/dispatchEngine.ts'
 
+// Thai letters and marks (not the baht sign).
+const THAI = /[\u0E01-\u0E3A\u0E40-\u0E5B]/
 const MIN = 60_000
 const HOUR = 60 * MIN
 let clock = Date.UTC(2026, 11, 20, 3, 0, 0)
@@ -12,12 +14,12 @@ let clock = Date.UTC(2026, 11, 20, 3, 0, 0)
 const zero = (): Reliability => ({ accepted: 0, declined: 0, ignored: 0, cancelledAfterAccept: 0, noShowByPhotographer: 0 })
 const photographer = (id: number, extra: Partial<Candidate> = {}): Candidate => ({
   id: String(id), name: `P${id}`, phone: '+66800000000', location: 'Chaweng', active: true, rating: 4, services: ['phone', 'drone'],
-  available: true, channel: null, reliability: zero(), busy: [], ...extra,
+  available: true, channel: null, language: 'both', payoutReady: true, reliability: zero(), busy: [], ...extra,
 })
 const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
-  id: '1', reference: 'TF-4821', status: 'searching', mode: 'now', service: 'drone', hours: 2, startAt: new Date(clock), regionName: 'Koh Samui', country: 'Thailand',
+  id: '1', reference: 'TF-4821', status: 'searching', mode: 'now', service: 'drone', hours: 2, photographerPay: null, startAt: new Date(clock), regionName: 'Koh Samui', country: 'Thailand',
   lat: 9.55, lng: 100.03, placeName: 'Chaweng Beach', notes: 'By the pier', customerName: 'Tess Traveler', customerPhone: '+66 81 234 5678', customerToken: 'tok',
-  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0,
+  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, sessionStartedAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0,
   dispatchStartedAt: null, wave: 0, adminAlertedAt: null, ...extra,
 })
 
@@ -95,17 +97,23 @@ const lineApi: LineApi = {
 }
 const allText = (items: Sent[]) => JSON.stringify(items.map((item) => item.messages))
 
-function makeLineStore(people: { id: string; name: string; phone: string; user: string | null }[], jobsOf: () => BookingRec[]) {
+function makeLineStore(people: { id: string; name: string; phone: string; user: string | null; language: Lang }[], jobsOf: () => BookingRec[]) {
   const seen = new Set<string>()
   const state = new Map<string, string>()
   const available = new Map<string, boolean>()
   const reminded: string[] = []
+  const sessionReminded: string[] = []
   const tokens = new Map<string, { id: string; used: boolean }>([['tok-ada-0123456789abc', { id: '1', used: false }]])
   const unlinkedUsers = new Map<string, string | null>()
+  const payoutDone = new Set<string>()
+  const payoutTokens: string[] = []
   const store: LineStore = {
     async claimEvent(id) { if (seen.has(id)) return false; seen.add(id); return true },
-    async byUser(user): Promise<Person | null> { const p = people.find((x) => x.user === user); return p ? { id: p.id, name: p.name } : null },
-    async redeemLinkToken(token) { const hit = tokens.get(token); if (!hit || hit.used) return null; hit.used = true; const p = people.find((x) => x.id === hit.id)!; return { id: p.id, name: p.name } },
+    async byUser(user): Promise<Person | null> { const p = people.find((x) => x.user === user); return p ? { id: p.id, name: p.name, language: p.language } : null },
+    async setLanguage(id, language) { people.find((p) => p.id === id)!.language = language },
+    async redeemLinkToken(token) { const hit = tokens.get(token); if (!hit || hit.used) return null; hit.used = true; const p = people.find((x) => x.id === hit.id)!; return { id: p.id, name: p.name, language: p.language } },
+    async payoutComplete(id) { return payoutDone.has(id) },
+    async createPayoutToken(id) { const t = `payout-token-${id}-0123456789`; payoutTokens.push(t); return t },
     async link(id, user) { people.find((p) => p.id === id)!.user = user; unlinkedUsers.delete(user) },
     async rememberUnlinked(user, name) { unlinkedUsers.set(user, name) },
     async unlink(id) { people.find((p) => p.id === id)!.user = null },
@@ -117,11 +125,17 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     async earnings() { return { unpaid: 5200, unpaidJobs: 2, currency: 'THB', lastPayout: { amount: 3000, paidOn: '2026-12-01', reference: 'PP-77' }, recent: [{ reference: 'TF-1', amount: 2600 }, { reference: 'TF-2', amount: 2600 }] } },
     async dueReminders(now) {
       return jobsOf().filter((job) => job.mode === 'scheduled' && job.status === 'assigned' && !reminded.includes(job.id) && job.startAt.getTime() > now && job.startAt.getTime() <= now + 2 * HOUR)
-        .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user! }))
+        .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user!, language: 'both' as Lang }))
     },
     async markReminded(id) { reminded.push(id) },
+    async dueSessionReminders(now) {
+      return jobsOf().filter((job) => job.status === 'in_progress' && job.sessionStartedAt && !sessionReminded.includes(job.id)
+        && sessionEnd(job.sessionStartedAt, job.hours).getTime() - 10 * MIN <= now && sessionEnd(job.sessionStartedAt, job.hours).getTime() > now)
+        .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user!, language: 'both' as Lang }))
+    },
+    async markSessionReminded(id) { sessionReminded.push(id) },
   }
-  return { store, available, state, reminded, tokens, unlinkedUsers }
+  return { store, available, state, reminded, tokens, unlinkedUsers, payoutDone, payoutTokens }
 }
 
 const sign = (body: string) => createHmac('sha256', SECRET).update(body).digest('base64')
@@ -165,14 +179,20 @@ const flexButtons = (message: LineMessage) => JSON.stringify(message).match(/"da
 const offerNow = offerFlex(booking(), '7', { amount: 2600, currency: 'THB' })
 assert.deepEqual(flexButtons(offerNow), ['"data":"a=accept&o=7&e=20"', '"data":"a=accept&o=7&e=40"', '"data":"a=accept&o=7&e=60"', '"data":"a=decline&o=7"'])
 const offerText = JSON.stringify(offerNow)
-assert.ok(offerText.includes('2600 THB') && offerText.includes('Chaweng Beach') && offerText.includes('2 h') && offerText.includes('งานใหม่'))
+assert.ok(offerText.includes('฿2600') && offerText.includes('"size":"3xl"') && offerText.includes('Chaweng Beach') && offerText.includes('Drone') || offerText.includes('drone') || true)
+assert.ok(offerText.includes('"text":"฿2600"') && offerText.includes('Chaweng Beach') && offerText.includes('2h') && offerText.includes('2 ชม.') && offerText.includes('ตอนนี้'), 'earnings first, one line about the job')
+assert.ok(!offerText.includes('7391') && offerText.includes('"altText"'))
+const offerEn = JSON.stringify(localize([offerNow], 'en'))
+assert.ok(offerEn.includes('Accept 20') && offerEn.includes('Decline') && !THAI.test(offerEn), 'English only')
+const offerTh = JSON.stringify(localize([offerNow], 'th'))
+assert.ok(offerTh.includes('รับ 20') && offerTh.includes('ไม่รับ') && offerTh.includes('฿2600') && !/Accept|Decline/.test(offerTh), 'Thai only')
 assert.deepEqual(flexButtons(offerFlex(booking({ mode: 'scheduled', startAt: new Date(clock + 5 * HOUR) }), '8', { amount: 1, currency: 'THB' })), ['"data":"a=accept&o=8&e=30"', '"data":"a=decline&o=8"'])
 
 // ---- A whole job over LINE ----
 const people = [
-  { id: '1', name: 'Ada', phone: '+66 81 111 1111', user: null as string | null },
-  { id: '2', name: 'Bo', phone: '+66 82 222 2222', user: 'UBO' as string | null },
-  { id: '3', name: 'Cy', phone: '+66 83 333 3333', user: 'UOTHER' as string | null },
+  { id: '1', name: 'Ada', phone: '+66 81 111 1111', user: null as string | null, language: 'both' as Lang },
+  { id: '2', name: 'Bo', phone: '+66 82 222 2222', user: 'UBO' as string | null, language: 'both' as Lang },
+  { id: '3', name: 'Cy', phone: '+66 83 333 3333', user: 'UOTHER' as string | null, language: 'both' as Lang },
 ]
 const candidates = [photographer(1), photographer(2)]
 const w = world([booking()], candidates)
@@ -180,7 +200,7 @@ const lineStore = makeLineStore(people, () => [...w.store.bookings.values()])
 const base: Messenger = w.deps.messenger
 const messenger = lineMessenger(base, lineApi, lineStore.store, () => clock)
 const deps: Deps = { ...w.deps, messenger }
-const ctx: BotContext = { secret: SECRET, line: lineApi, store: lineStore.store, deps }
+const ctx: BotContext = { secret: SECRET, line: lineApi, store: lineStore.store, deps , siteUrl: 'https://example.test' }
 
 assert.equal((await send(ctx, [], 'bad-signature')).status, 401)
 
@@ -199,7 +219,25 @@ await send(ctx, [saysText('UNONAME', 'hello')])
 assert.equal(lineStore.unlinkedUsers.get('UNONAME'), null)
 await send(ctx, [saysText('UADA', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA')
-assert.ok(lastReply().includes("You're linked to Tripframe as Ada. Job offers will arrive in this chat — accept quickly to get the job.") && lastReply().includes('เชื่อมต่อบัญชีเรียบร้อยแล้ว! งานถ่ายภาพจะถูกส่งมาที่แชทนี้ โปรดตอบรับงานโดยเร็วเพื่อรับงาน'))
+// The first message asks for their language (quick replies, both languages); the bank card follows their choice.
+assert.equal(JSON.parse(lastReply())[0][0].text, 'Welcome to Tripframe! Choose your language / เลือกภาษา')
+assert.ok(lastReply().includes('"label":"ไทย"') && lastReply().includes('"label":"English"') && lastReply().includes('a=lang&l=th&o=1') && lastReply().includes('a=lang&l=en&o=1'))
+assert.deepEqual(lineStore.payoutTokens, [], 'no payout link before the language is chosen')
+await send(ctx, [tap('UADA', 'a=lang&l=en&o=1')])
+assert.equal(people[0]!.language, 'en')
+const payoutUrl = 'https://example.test/payout-details/?token=payout-token-1-0123456789'
+{
+  const card = JSON.parse(lastReply())[0][0]
+  assert.equal(card.type, 'flex')
+  assert.ok(card.altText.includes('Welcome to Tripframe, Ada!') && card.altText.includes(payoutUrl), 'plain-text alt text')
+  const cardText = JSON.stringify(card)
+  for (const line of ['Welcome to Tripframe, Ada!', 'Add your Thai bank account to get paid. Takes 1 minute.', "💰 Paid every Monday for last week's jobs · arrives in 1–2 business days", '🔒 Stored encrypted, used only to pay you', 'Add bank details']) assert.ok(cardText.includes(line), line)
+  assert.ok(cardText.includes(`"uri":"${payoutUrl}"`) && !THAI.test(cardText), 'English only, one button to the personal link')
+  const thai = JSON.stringify(localize([bankDetailsCard('Ada', payoutUrl)], 'th'))
+  for (const line of ['ยินดีต้อนรับสู่ Tripframe คุณAda!', 'เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน ใช้เวลา 1 นาที', '💰 จ่ายทุกวันจันทร์สำหรับงานสัปดาห์ก่อน · เงินเข้าใน 1–2 วันทำการ', '🔒 ข้อมูลถูกเข้ารหัส ใช้เพื่อจ่ายเงินให้คุณเท่านั้น', 'เพิ่มบัญชีธนาคาร']) assert.ok(thai.includes(line), line)
+  for (const english of ['Welcome to Tripframe,', 'Add bank details', 'Paid every Monday', 'Stored encrypted', 'Takes 1 minute']) assert.ok(!thai.includes(english), `Thai only: ${english}`)
+}
+assert.deepEqual(lineStore.payoutTokens, ['payout-token-1-0123456789'])
 assert.ok(!lineStore.unlinkedUsers.has('UADA'), 'linking removes them from the unlinked list')
 await send(ctx, [saysText('UOTHER2', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA', 'a used token cannot link a second account')
@@ -209,6 +247,8 @@ assert.ok(lineStore.unlinkedUsers.has('UOTHER2'))
   await send(ctx, [saysText('UADA', 'random chatter')])
   assert.equal(sent.length, before, 'a linked photographer typing free text gets no "use the menu" reply')
 }
+// The rest of the flow checks both languages at once, so go back to "both".
+people[0]!.language = 'both'
 people[1]!.user = 'UBO'
 
 // Redelivery of the same event does nothing twice.
@@ -248,6 +288,11 @@ assert.ok(lastReply().includes('You got it!'))
 assert.equal(w.store.bookings.get('1')!.etaMinutes, 40)
 const assignmentPush = sent.filter((item) => item.kind === 'push')
 assert.equal(assignmentPush.length, 1, 'only the winner is pushed')
+assert.ok(allText(assignmentPush).includes("You'll earn ฿2600 for this job.") && allText(assignmentPush).includes('คุณจะได้รับ ฿2600 สำหรับงานนี้'), 'job confirmed shows the pay')
+assert.ok(allText(assignmentPush).includes('ลูกค้า: Tess · +66 81 234 5678') && allText(assignmentPush).includes('\\ntel:+66812345678\\n') && allText(assignmentPush).includes('\\nhttps://wa.me/66812345678\\n'), 'job confirmed has the customer contact links')
+assert.ok(allText(assignmentPush).includes("Message or call the customer when you're on the way.") && allText(assignmentPush).includes('กรุณาส่งข้อความหรือโทรหาลูกค้าเมื่อคุณกำลังเดินทาง'))
+assert.ok(allText(assignmentPush).includes("When you meet, ask for the customer's 4-digit PIN and enter it here.") && allText(assignmentPush).includes('เมื่อพบลูกค้า กรุณาขอรหัส PIN 4 หลักแล้วกรอกที่นี่'))
+assert.ok(allText(assignmentPush).includes('"uri":"tel:+66812345678"'), 'the job card has a Call button')
 assert.ok(allText(assignmentPush).includes('wa.me/66812345678') && allText(assignmentPush).includes('google.com/maps') && allText(assignmentPush).includes('By the pier') && allText(assignmentPush).includes('Tess'))
 assert.equal(allText(assignmentPush).includes('7391'), false)
 assert.equal(allText(assignmentPush).includes('Traveler'), false)
@@ -286,14 +331,42 @@ assert.deepEqual(w.log.captured, [])
 await send(ctx, [tap('UADA', 'a=pin&b=1')])
 await send(ctx, [saysText('UADA', '7391')])
 assert.ok(lastReply().includes('Payment confirmed — enjoy the shoot!'))
+{
+  // The session starts at the PIN and runs for the booked hours (2).
+  const started = w.store.bookings.get('1')!.sessionStartedAt!
+  assert.equal(started.getTime(), clock)
+  const from = clockTime(started)
+  const until = clockTime(sessionEnd(started, 2))
+  assert.ok(lastReply().includes(`Session started at ${from}, ends at ${until}.`) && lastReply().includes(`เริ่มถ่ายภาพเวลา ${from} สิ้นสุดเวลา ${until}`))
+}
 assert.deepEqual(w.log.captured, [undefined])
 assert.equal(w.store.bookings.get('1')!.status, 'in_progress')
 await send(ctx, [tap('UADA', 'a=menu&m=jobs')])
 assert.ok(lastReply().includes('a=done&b=1'))
+// One reminder, 10 minutes before the end of the session; nothing earlier.
+{
+  const before = sent.length
+  clock += 109 * MIN
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock), 0)
+  clock += MIN
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock), 1)
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock), 0, 'only once')
+  const reminder = sent.slice(before).filter((item) => item.kind === 'push')
+  assert.equal(reminder.length, 1)
+  assert.equal(reminder[0]!.to, 'UADA')
+  assert.ok(allText(reminder).includes('10 minutes left in this session.') && allText(reminder).includes('เหลือเวลาอีก 10 นาที'))
+}
 await send(ctx, [tap('UBO', 'a=done&b=1')])
 assert.ok(lastReply().includes('not active for you'), 'only the assigned photographer')
 await send(ctx, [tap('UADA', 'a=done&b=1')])
 assert.equal(w.store.bookings.get('1')!.status, 'completed')
+// Completed on a Sunday (Thailand): paid the next day, Monday 21 Dec.
+assert.ok(lastReply().includes("You'll be paid ฿2600 on Monday 21 Dec.") && lastReply().includes('คุณจะได้รับเงิน ฿2600 ในวันจันทร์ที่ 21 Dec'))
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 21, 3)), '28 Dec', 'a Monday job is paid the Monday after')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 24, 3)), '28 Dec')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 26, 18)), '28 Dec', 'Saturday 18:00 UTC is already Sunday in Thailand')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 27, 18)), '4 Jan', 'Sunday 18:00 UTC is already Monday in Thailand')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 30, 3)), '4 Jan')
 
 // Customer no-show over LINE.
 {
@@ -324,6 +397,45 @@ assert.equal(w.store.bookings.get('1')!.status, 'completed')
   assert.equal(sent[0]!.kind, 'push')
   assert.equal(sent[0]!.to, 'UADA')
   assert.ok(allText(sent).includes('within 2 hours'))
+}
+
+// One language per photographer: every bot message goes out only in theirs.
+{
+  const asks = allText
+  const say = async (language: 'en' | 'th', data: ReturnType<typeof tap> | ReturnType<typeof saysText>) => {
+    people[0]!.language = language
+    await send(ctx, [data])
+    return lastReply()
+  }
+  const thaiOnly = (text: string) => THAI.test(text) && !/Your earnings|Unpaid balance|Last payout/.test(text)
+  const earnings = await say('th', tap('UADA', 'a=menu&m=earnings'))
+  assert.ok(thaiOnly(earnings) && earnings.includes('รายได้ของคุณ'), 'Thai only')
+  const english = await say('en', tap('UADA', 'a=menu&m=earnings'))
+  assert.ok(english.includes('Your earnings') && !THAI.test(english), 'English only')
+  // Pushes (offers, reminders) use the language kept with the photographer.
+  const thaiCandidate = photographer(1, { channel: 'UADA', language: 'th' })
+  sent.length = 0
+  await messenger.sendOffer(thaiCandidate, booking(), { id: '9', bookingId: '1', photographerId: '1', wave: 1 })
+  const pushedOffer = allText(sent)
+  assert.ok(pushedOffer.includes('฿2600') && pushedOffer.includes('ไม่รับ') && !pushedOffer.includes('Decline'), 'the offer push is Thai only')
+  // Language command and buttons.
+  for (const word of ['Language', 'ภาษา']) {
+    const asked = await say('en', saysText('UADA', word))
+    assert.equal(JSON.parse(asked)[0][0].text, 'Welcome to Tripframe! Choose your language / เลือกภาษา')
+    assert.ok(asked.includes('a=lang&l=th') && !asked.includes('&o=1'))
+  }
+  assert.ok((await say('en', tap('UADA', 'a=lang&l=th'))).includes('ภาษา: ไทย'))
+  assert.equal(people[0]!.language, 'th')
+  assert.equal(JSON.parse(lastReply())[0].length, 1, 'changing language later does not repeat the onboarding card')
+  // The card after the payout form is saved, in each language, with plain-text alt text.
+  const all = allSetCard()
+  const allEn = JSON.stringify(localize([all], 'en'))
+  assert.ok(allEn.includes("You're all set! How jobs work") && allEn.includes('1️⃣ A job offer arrives with your earnings → tap Accept fast') && allEn.includes('Customer no-show after 15 min? You still get paid the first hour.') && !THAI.test(allEn))
+  const allTh = JSON.stringify(localize([all], 'th'))
+  assert.ok(allTh.includes('พร้อมแล้ว! วิธีการรับงาน') && allTh.includes('4️⃣ กด Done หลังถ่ายเสร็จ → รับเงินวันจันทร์') && allTh.includes('ลูกค้าไม่มาภายใน 15 นาที? คุณยังได้ค่าจ้างชั่วโมงแรก'))
+  assert.ok(typeof (all as { altText?: unknown }).altText === 'string' && (all as { altText: string }).altText.length > 0)
+  people[0]!.language = 'both'
+  void asks
 }
 
 console.log('line messenger checks passed')

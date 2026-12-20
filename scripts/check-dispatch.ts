@@ -13,12 +13,12 @@ let clock = Date.UTC(2026, 11, 20, 3, 0, 0)
 const zero = (): Reliability => ({ accepted: 0, declined: 0, ignored: 0, cancelledAfterAccept: 0, noShowByPhotographer: 0 })
 const photographer = (id: number, extra: Partial<Candidate> = {}): Candidate => ({
   id: String(id), name: `P${id}`, phone: '+66800000000', location: 'Chaweng', active: true, rating: 4, services: ['phone', 'drone'],
-  available: true, channel: null, reliability: zero(), busy: [], ...extra,
+  available: true, channel: null, language: 'both', payoutReady: true, reliability: zero(), busy: [], ...extra,
 })
 const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
-  id: '1', reference: 'TF-4821', status: 'searching', mode: 'now', service: 'drone', hours: 2, startAt: new Date(clock), regionName: 'Koh Samui', country: 'Thailand',
+  id: '1', reference: 'TF-4821', status: 'searching', mode: 'now', service: 'drone', hours: 2, photographerPay: null, startAt: new Date(clock), regionName: 'Koh Samui', country: 'Thailand',
   lat: 9.55, lng: 100.03, placeName: 'Chaweng Beach', notes: 'By the pier', customerName: 'Tess Traveler', customerPhone: '+66 81 234 5678', customerToken: 'tok',
-  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0,
+  pushToken: null, pin: '7391', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, sessionStartedAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0,
   dispatchStartedAt: null, wave: 0, adminAlertedAt: null, ...extra,
 })
 
@@ -89,6 +89,7 @@ const messengerOf = (linked = true): Messenger => ({ name: 't', isLinked: () => 
 const b0 = booking()
 assert.equal(isEligible(b0, photographer(1), messengerOf()), true)
 assert.equal(isEligible(b0, photographer(1, { active: false }), messengerOf()), false)
+assert.equal(isEligible(b0, photographer(1, { payoutReady: false }), messengerOf()), false, 'no payout details, no offers')
 assert.equal(isEligible(b0, photographer(1, { location: 'Phuket' }), messengerOf()), false)
 assert.equal(isEligible(b0, photographer(1, { location: 'Lamai' }), messengerOf()), true, 'Samui areas share a region')
 assert.equal(isEligible(b0, photographer(1, { location: '' }), messengerOf()), true, 'temporary unplaced rule')

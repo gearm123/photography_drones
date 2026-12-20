@@ -3,6 +3,7 @@ import { submitBookingForm, type BookingNotice } from '../../src/lib/netlifyForm
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import { paymentProviderName } from '../../src/lib/paymentLinks.ts'
 import { bookingTotal, loadPricing, serviceTierNames, toPublicPricing } from '../../src/lib/pricing.ts'
+import { jobPay } from '../../src/lib/earnings.ts'
 import { scheduledStart } from '../../src/lib/bookingRequest.ts'
 import { canTransition } from '../../src/lib/bookingTransitions.ts'
 import { parseRating } from '../../src/lib/leadRules.ts'
@@ -84,7 +85,8 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
   }
 
   try {
-    const pricing = toPublicPricing(await loadPricing(db, region?.country ?? ''))
+    const config = await loadPricing(db, region?.country ?? '')
+    const pricing = toPublicPricing(config)
     const tier = pricing.tiers.find((item) => item.id === body.service)
     if (!tier) fields.service = 'Choose a service.'
     const hours = typeof body.hours === 'number' ? body.hours : NaN
@@ -96,18 +98,21 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
     }
 
     const total = bookingTotal(tier, hours)
+    // What the photographer earns, saved with the booking so later pricing changes do not alter it.
+    const photographerPay = jobPay(config, tier.id, hours)
     const token = randomBytes(24).toString('base64url')
     const inserted = await db.sql`
       INSERT INTO bookings (
         customer_name, customer_phone, customer_email, region, region_id, country, service, hours,
         hourly_price, total_amount, currency, start_at, mode, lat, lng, place_name, location_notes, meeting_point, notes,
-        payment_provider, customer_token, status, push_token, source, pin
+        payment_provider, customer_token, status, push_token, source, pin, photographer_pay
       )
       VALUES (
         ${customerName}, ${customerPhone}, ${customerEmail || null}, ${region.name}, ${region.id},
         ${region.country}, ${tier.id}, ${hours}, ${tier.firstHourPrice}, ${total}, ${pricing.currency},
         ${startAt}, ${mode}, ${hasPoint ? lat : null}, ${hasPoint ? lng : null}, ${placeName}, ${notes || null}, ${placeName}, ${notes || null},
-        ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}, ${source}, ${newPin()}
+        ${provider.name}, ${token}, ${provider.initialStatus}, ${pushToken || null}, ${source}, ${newPin()},
+        ${photographerPay}
       )
       RETURNING *
     `
@@ -338,7 +343,7 @@ async function findBooking(req: Request, db: QueryDatabase, tail: number): Promi
 /** Statuses from which the customer may see who their photographer is. */
 const photographerVisible = ['assigned', 'en_route', 'in_progress', 'completed', 'completed_no_show', 'confirmed']
 
-function summary(booking: Row, origin = '') {
+export function summary(booking: Row, origin = '') {
   const link = booking.status === 'payment_pending' && booking.payment_link ? String(booking.payment_link) : null
   const num = (value: unknown) => (value == null ? null : Number(value))
   const assigned = booking.assigned_photographer_id != null && photographerVisible.includes(String(booking.status))
@@ -372,6 +377,11 @@ function summary(booking: Row, origin = '') {
       notes: booking.location_notes == null ? null : String(booking.location_notes),
     },
     etaMinutes: num(booking.eta_minutes),
+    // The photographer's check-in, and the paid session (starts at the correct PIN, runs for the booked hours).
+    photographerCheckedIn: booking.checked_in_at != null,
+    photographerCheckedInAt: booking.checked_in_at == null ? null : new Date(booking.checked_in_at as string | Date).toISOString(),
+    sessionStartedAt: booking.session_started_at == null ? null : new Date(booking.session_started_at as string | Date).toISOString(),
+    sessionEndsAt: booking.session_started_at == null ? null : new Date(new Date(booking.session_started_at as string | Date).getTime() + Number(booking.hours) * 3_600_000).toISOString(),
     pin: booking.pin == null ? null : String(booking.pin),
     rating: num(booking.rating),
     ratingComment: booking.rating_comment == null ? null : String(booking.rating_comment),

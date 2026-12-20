@@ -59,6 +59,9 @@ export type PhotographerDispatch = {
   id: string
   available: boolean
   lineLinked: boolean
+  payoutComplete: boolean
+  /** Bank and last 4 digits, or masked PromptPay. Null when missing or unreadable. */
+  payoutMasked: string | null
   accepted: number
   declined: number
   ignored: number

@@ -13,6 +13,7 @@ export default async function handler(req: Request): Promise<Response> {
     line: realLineApi(line.token),
     store: sqlLineStore(db),
     deps: configuredDeps(db),
+    siteUrl: process.env.URL || 'https://photography-invite.netlify.app',
   })
 }
 

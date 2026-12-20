@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import adminLeads from '../netlify/functions/admin-leads.ts'
-import { cancelBooking, cancelPreview, createBooking, readBooking } from '../netlify/functions/bookingApi.ts'
+import { cancelBooking, cancelPreview, createBooking, readBooking, summary } from '../netlify/functions/bookingApi.ts'
 import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
 import { createPaypalOrder, paypalLocale, paypalPayer } from '../netlify/functions/paypal.ts'
@@ -414,4 +414,16 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse) {
   const body = Buffer.from(await response.arrayBuffer())
   outgoing.writeHead(response.status, Object.fromEntries(response.headers))
   outgoing.end(body)
+}
+
+// The public status carries the photographer's check-in and the paid session window (PIN time + booked hours).
+{
+  const base = { reference: 'TF-1', status: 'in_progress', total_amount: 1150, currency: 'THB', service: 'phone', hours: 2, mode: 'now', start_at: '2026-12-20T03:00:00Z' }
+  const waiting = summary({ ...base, status: 'en_route' })
+  assert.deepEqual([waiting.photographerCheckedIn, waiting.photographerCheckedInAt, waiting.sessionStartedAt, waiting.sessionEndsAt], [false, null, null, null])
+  const running = summary({ ...base, checked_in_at: '2026-12-20T03:05:00Z', session_started_at: '2026-12-20T03:10:00Z' })
+  assert.equal(running.photographerCheckedIn, true)
+  assert.equal(running.photographerCheckedInAt, '2026-12-20T03:05:00.000Z')
+  assert.equal(running.sessionStartedAt, '2026-12-20T03:10:00.000Z')
+  assert.equal(running.sessionEndsAt, '2026-12-20T05:10:00.000Z')
 }

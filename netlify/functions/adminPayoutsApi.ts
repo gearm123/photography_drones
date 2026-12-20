@@ -1,4 +1,4 @@
-import { checkPayoutDetails, isDate, payoutMethodLabel, type PayoutDetails } from '../../src/lib/earnings.ts'
+import { checkPayoutDetails, isDate, payoutMethodLabel, wiseBatchCsv, type PayoutDetails } from '../../src/lib/earnings.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import type { LineApi } from './line.ts'
 import { sendPayoutReceipt } from './lineBot.ts'
@@ -11,7 +11,7 @@ const text = (value: unknown) => (value == null ? '' : String(value))
 const day = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : text(value).slice(0, 10))
 
 /** The photographer's LINE id, and the LINE client, when MESSENGER=line is set up. Injected so it can be tested. */
-export type ReceiptDeps = { line: LineApi | null; lineUserOf(photographerId: string): Promise<string | null> }
+export type ReceiptDeps = { line: LineApi | null; lineUserOf(photographerId: string): Promise<string | null>; languageOf?(photographerId: string): Promise<'en' | 'th'> }
 
 function range(url: URL): { from: string; to: string } | null {
   const from = url.searchParams.get('from')
@@ -136,7 +136,7 @@ export async function markPaid(req: Request, db: QueryDatabase, receipt: Receipt
       const user = receipt.line ? await receipt.lineUserOf(id) : null
       if (receipt.line && user) {
         const method = rows(await db.sql`SELECT method FROM photographer_payout_methods WHERE photographer_id = ${Number(id)}`)[0]
-        await sendPayoutReceipt(receipt.line, user, { ...payout, methodLabel: method ? payoutMethodLabel(text(method.method)) : '' })
+        await sendPayoutReceipt(receipt.line, user, { ...payout, methodLabel: method ? payoutMethodLabel(text(method.method)) : '' }, (await receipt.languageOf?.(id)) ?? 'both')
         receiptSent = true
       }
     } catch (error) {
@@ -145,5 +145,51 @@ export async function markPaid(req: Request, db: QueryDatabase, receipt: Receipt
     return json(200, { ok: true, ...payout, receiptSent })
   } catch (error) {
     return saveFailed('mark payout paid', error)
+  }
+}
+
+/**
+ * The Wise batch CSV for the range: one row per photographer (summed), THB to a Thai bank account.
+ * Account details are decrypted here only. Photographers without readable bank details are returned apart, not in the file.
+ */
+export async function exportWiseBatch(req: Request, db: QueryDatabase): Promise<Response> {
+  const dates = range(new URL(req.url))
+  if (!dates) return json(400, { error: 'Send from and to as YYYY-MM-DD, with from not after to.' })
+  const secret = payoutKey()
+  if (!secret) return json(503, { error: 'Set PAYOUT_ENCRYPTION_KEY before exporting.' })
+  try {
+    const owed = rows(await db.sql`
+      SELECT l.photographer_id, p.name, count(*) AS jobs, sum(l.pay) AS owed
+      FROM photographer_ledger l JOIN photographer_leads p ON p.id = l.photographer_id
+      WHERE l.payout_id IS NULL AND l.currency = 'THB' AND (l.created_at AT TIME ZONE 'Asia/Bangkok')::date BETWEEN ${dates.from}::date AND ${dates.to}::date
+      GROUP BY l.photographer_id, p.name HAVING sum(l.pay) > 0 ORDER BY p.name
+    `)
+    const methods = rows(await db.sql`SELECT photographer_id, method, details_encrypted FROM photographer_payout_methods`)
+    const items: { photographerId: string; name: string; bankName: string; accountNumber: string; amount: number; jobs: number }[] = []
+    const missing: { photographerId: string; name: string; owed: number; jobs: number }[] = []
+    for (const row of owed) {
+      const id = text(row.photographer_id)
+      const found = methods.find((item) => text(item.photographer_id) === id && text(item.method) === 'bank')
+      let details: PayoutDetails | null = null
+      try {
+        details = found ? (JSON.parse(decryptText(text(found.details_encrypted), secret)) as PayoutDetails) : null
+      } catch {
+        details = null
+      }
+      if (details?.accountNumber && details.bankName && details.accountName) {
+        items.push({ photographerId: id, name: details.accountName, bankName: details.bankName, accountNumber: details.accountNumber, amount: Number(row.owed), jobs: Number(row.jobs) })
+      } else {
+        missing.push({ photographerId: id, name: text(row.name), owed: Number(row.owed), jobs: Number(row.jobs) })
+      }
+    }
+    const reference = `Tripframe ${dates.from} to ${dates.to}`
+    return json(200, {
+      reference,
+      csv: items.length > 0 ? wiseBatchCsv(items, reference) : '',
+      exported: items.map((item) => ({ photographerId: item.photographerId, name: item.name, amount: item.amount, jobs: item.jobs })),
+      missing,
+    })
+  } catch (error) {
+    return saveFailed('wise export', error)
   }
 }

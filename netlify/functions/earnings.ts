@@ -14,7 +14,8 @@ export async function recordLedger(db: QueryDatabase, bookingId: string | number
   if (!booking?.assigned_photographer_id) return false
   const pricing = await loadPricing(db, String(booking.country ?? ''))
   const captured = Number(booking.captured_amount ?? 0)
-  const pay = kind === 'job' ? jobPay(pricing, String(booking.service), Number(booking.hours)) : noShowPay(pricing, String(booking.service), captured)
+  const stored = booking.photographer_pay == null ? null : Number(booking.photographer_pay)
+  const pay = kind === 'job' ? (stored ?? jobPay(pricing, String(booking.service), Number(booking.hours))) : noShowPay(pricing, String(booking.service), captured)
   const done = await db.sql`
     INSERT INTO photographer_ledger (booking_id, photographer_id, kind, pay, captured, currency)
     VALUES (${Number(booking.id)}, ${Number(booking.assigned_photographer_id)}, ${kind}, ${pay}, ${captured}, ${String(booking.currency)})

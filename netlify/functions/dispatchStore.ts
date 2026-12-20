@@ -20,6 +20,7 @@ function toBooking(row: Row): BookingRec {
     mode: row.mode === 'now' ? 'now' : 'scheduled',
     service: text(row.service),
     hours: Number(row.hours),
+    photographerPay: row.photographer_pay == null ? null : Number(row.photographer_pay),
     startAt: date(row.start_at)!,
     regionName: row.region == null ? null : text(row.region),
     country: row.country == null ? null : text(row.country),
@@ -36,6 +37,7 @@ function toBooking(row: Row): BookingRec {
     assignedAt: date(row.assigned_at),
     etaMinutes: num(row.eta_minutes),
     checkedInAt: date(row.checked_in_at),
+    sessionStartedAt: date(row.session_started_at),
     checkedInLat: num(row.checked_in_lat),
     checkedInLng: num(row.checked_in_lng),
     checkInUnverified: row.checkin_unverified === true,
@@ -79,6 +81,7 @@ export function sqlStore(db: QueryDatabase): Store {
           checked_in_at = CASE WHEN ${has('checkedInAt')} THEN ${(p.checkedInAt as Date | null) ?? null}::timestamptz ELSE checked_in_at END,
           checked_in_lat = CASE WHEN ${has('checkedInLat')} THEN ${(p.checkedInLat as number | null) ?? null}::double precision ELSE checked_in_lat END,
           checked_in_lng = CASE WHEN ${has('checkedInLng')} THEN ${(p.checkedInLng as number | null) ?? null}::double precision ELSE checked_in_lng END,
+          session_started_at = CASE WHEN ${has('sessionStartedAt')} THEN ${(p.sessionStartedAt as Date | null) ?? null}::timestamptz ELSE session_started_at END,
           checkin_unverified = CASE WHEN ${has('checkInUnverified')} THEN ${p.checkInUnverified === true}::boolean ELSE checkin_unverified END,
           pin_attempts = CASE WHEN ${has('pinAttempts')} THEN ${Number(p.pinAttempts ?? 0)}::integer ELSE pin_attempts END,
           dispatch_started_at = CASE WHEN ${has('dispatchStartedAt')} THEN ${(p.dispatchStartedAt as Date | null) ?? null}::timestamptz ELSE dispatch_started_at END,
@@ -106,6 +109,8 @@ export function sqlStore(db: QueryDatabase): Store {
       const found = rows(await db.sql`
         SELECT l.id, l.phone, l.phone_normalized, pp.display_name, pp.location, pp.active, pp.rating, pp.services,
           COALESCE(av.available, false) AS available, av.channel,
+          COALESCE(av.language, 'th') AS language,
+          EXISTS (SELECT 1 FROM photographer_payout_methods pm WHERE pm.photographer_id = l.id AND pm.method = 'bank') AS payout_ready,
           COALESCE(r.accepted, 0) AS accepted, COALESCE(r.declined, 0) AS declined, COALESCE(r.ignored, 0) AS ignored,
           COALESCE(r.cancelled_after_accept, 0) AS cancelled_after_accept, COALESCE(r.no_show_by_photographer, 0) AS no_show_by_photographer
         FROM photographer_profiles pp
@@ -128,6 +133,8 @@ export function sqlStore(db: QueryDatabase): Store {
         services: Array.isArray(row.services) ? (row.services as unknown[]).map(text) : ['phone'],
         available: row.available === true,
         channel: row.channel == null ? null : text(row.channel),
+        language: row.language === 'en' ? 'en' : 'th',
+        payoutReady: row.payout_ready === true,
         reliability: {
           accepted: Number(row.accepted), declined: Number(row.declined), ignored: Number(row.ignored),
           cancelledAfterAccept: Number(row.cancelled_after_accept), noShowByPhotographer: Number(row.no_show_by_photographer),

@@ -3,6 +3,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { lineSettings, realLineApi } from './line.ts'
 import type { Earnings, LineStore } from './lineBot.ts'
 import { lineMessenger } from './lineBot.ts'
+import { createPayoutToken } from './payoutOnboarding.ts'
 import { logMessenger, sqlDeps, sqlStore } from './dispatchStore.ts'
 import type { BookingRec, Deps, Messenger } from './dispatchEngine.ts'
 
@@ -13,10 +14,10 @@ const text = (value: unknown) => (value == null ? '' : String(value))
 export function sqlLineStore(db: QueryDatabase): LineStore {
   const dispatch = sqlStore(db)
   /** What the photographer earns for a booking: first-hour pay plus extra-hour pay, from the pricing config. */
-  const payFor = async (row: { country: string | null; service: string; hours: number }) => {
+  const payFor = async (row: { country: string | null; service: string; hours: number; photographerPay: number | null }) => {
     const pricing = await loadPricing(db, row.country ?? '')
     const tier = pricing.tiers.find((item) => item.id === row.service)
-    return { amount: tier ? tier.payFirstHour + tier.payExtraHour * (row.hours - 1) : 0, currency: pricing.currency }
+    return { amount: row.photographerPay ?? (tier ? tier.payFirstHour + tier.payExtraHour * (row.hours - 1) : 0), currency: pricing.currency }
   }
   const bookingsOf = async (found: Row[]): Promise<BookingRec[]> =>
     (await Promise.all(found.map((row) => dispatch.booking(text(row.id))))).filter((item): item is BookingRec => item !== null)
@@ -27,10 +28,10 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
     },
     async byUser(userId) {
       const row = rows(await db.sql`
-        SELECT l.id, l.name FROM photographer_availability av JOIN photographer_leads l ON l.id = av.photographer_id
+        SELECT l.id, l.name, av.language FROM photographer_availability av JOIN photographer_leads l ON l.id = av.photographer_id
         WHERE av.channel = ${userId} LIMIT 1
       `)[0]
-      return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '' } : null
+      return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '', language: row.language === 'en' ? 'en' : 'th' } : null
     },
     async redeemLinkToken(token) {
       const row = rows(await db.sql`
@@ -39,8 +40,18 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
         WHERE t.token = ${token} AND t.used_at IS NULL AND l.id = t.photographer_id AND l.status = 'approved'
         RETURNING l.id, l.name
       `)[0]
-      return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '' } : null
+      return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '', language: 'th' } : null
     },
+    async setLanguage(photographerId, language) {
+      await db.sql`
+        INSERT INTO photographer_availability (photographer_id, language, updated_at) VALUES (${Number(photographerId)}, ${language}, now())
+        ON CONFLICT (photographer_id) DO UPDATE SET language = EXCLUDED.language, updated_at = now()
+      `
+    },
+    async payoutComplete(photographerId) {
+      return rows(await db.sql`SELECT 1 FROM photographer_payout_methods WHERE photographer_id = ${Number(photographerId)} AND method = 'bank'`).length > 0
+    },
+    createPayoutToken: (photographerId) => createPayoutToken(db, photographerId),
     async link(photographerId, userId) {
       await db.sql`
         INSERT INTO photographer_availability (photographer_id, channel, updated_at) VALUES (${Number(photographerId)}, ${userId}, now())
@@ -99,16 +110,33 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
     },
     async dueReminders(now) {
       const found = rows(await db.sql`
-        SELECT b.id, av.channel FROM bookings b JOIN photographer_availability av ON av.photographer_id = b.assigned_photographer_id
+        SELECT b.id, av.channel, av.language FROM bookings b JOIN photographer_availability av ON av.photographer_id = b.assigned_photographer_id
         WHERE b.status = 'assigned' AND b.mode = 'scheduled' AND b.reminder_sent_at IS NULL AND av.channel IS NOT NULL
           AND b.start_at > ${new Date(now)} AND b.start_at <= ${new Date(now + 2 * 3_600_000)}
       `)
-      const due = []
+      const due: { booking: BookingRec; userId: string; language: 'en' | 'th' }[] = []
       for (const row of found) {
         const booking = await dispatch.booking(text(row.id))
-        if (booking) due.push({ booking, userId: text(row.channel) })
+        if (booking) due.push({ booking, userId: text(row.channel), language: row.language === 'en' ? 'en' : 'th' })
       }
       return due
+    },
+    async dueSessionReminders(now) {
+      const found = rows(await db.sql`
+        SELECT b.id, av.channel, av.language FROM bookings b JOIN photographer_availability av ON av.photographer_id = b.assigned_photographer_id
+        WHERE b.status = 'in_progress' AND b.session_started_at IS NOT NULL AND b.session_reminded_at IS NULL AND av.channel IS NOT NULL
+          AND b.session_started_at + b.hours * interval '1 hour' - interval '10 minutes' <= ${new Date(now)}
+          AND b.session_started_at + b.hours * interval '1 hour' > ${new Date(now)}
+      `)
+      const due: { booking: BookingRec; userId: string; language: 'en' | 'th' }[] = []
+      for (const row of found) {
+        const booking = await dispatch.booking(text(row.id))
+        if (booking) due.push({ booking, userId: text(row.channel), language: row.language === 'en' ? 'en' : 'th' })
+      }
+      return due
+    },
+    async markSessionReminded(bookingId) {
+      await db.sql`UPDATE bookings SET session_reminded_at = now() WHERE id = ${Number(bookingId)}`
     },
     async markReminded(bookingId) {
       await db.sql`UPDATE bookings SET reminder_sent_at = now() WHERE id = ${Number(bookingId)}`

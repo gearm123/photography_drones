@@ -7,6 +7,12 @@ import {
 } from './dispatchEngine.ts'
 import { configuredDeps, sqlLineStore } from './lineStore.ts'
 import { publishRichMenu } from './lineRichMenu.ts'
+import { lineSettings, realLineApi } from './line.ts'
+import { languageChooser, payoutLink } from './lineBot.ts'
+import { bankDetailsCard, localize } from './lineFlex.ts'
+import { createPayoutToken } from './payoutOnboarding.ts'
+import { decryptText, payoutKey } from './payoutCrypto.ts'
+import { maskPayout, type PayoutDetails } from '../../src/lib/earnings.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { launchRegions } from '../../src/lib/regions.ts'
 import { paypalSettings } from './paypal.ts'
@@ -154,6 +160,17 @@ export async function listPhotographerDispatch(db: QueryDatabase): Promise<Respo
       LEFT JOIN photographer_availability av ON av.photographer_id = l.id
       LEFT JOIN photographer_reliability r ON r.photographer_id = l.id
     `)
+    const methods = rows(await db.sql`SELECT photographer_id, method, details_encrypted FROM photographer_payout_methods`)
+    const secret = payoutKey()
+    const payoutOf = (id: string) => {
+      const found = methods.find((row) => text(row.photographer_id) === id)
+      if (!found || text(found.method) !== 'bank') return { payoutComplete: false, payoutMasked: null }
+      try {
+        return { payoutComplete: true, payoutMasked: secret ? maskPayout(JSON.parse(decryptText(text(found.details_encrypted), secret)) as PayoutDetails) : null }
+      } catch {
+        return { payoutComplete: true, payoutMasked: null }
+      }
+    }
     const given = rows(await db.sql`
       SELECT assigned_photographer_id AS id, reference, rating, rating_comment, rated_at FROM bookings
       WHERE rating IS NOT NULL AND assigned_photographer_id IS NOT NULL ORDER BY rated_at DESC NULLS LAST, id DESC
@@ -170,6 +187,7 @@ export async function listPhotographerDispatch(db: QueryDatabase): Promise<Respo
     return json(200, {
       photographers: found.map((row) => ({
         ...ratingsOf(text(row.id)),
+        ...payoutOf(text(row.id)),
         id: text(row.id), available: row.available === true, lineLinked: row.line_linked === true, accepted: Number(row.accepted), declined: Number(row.declined), ignored: Number(row.ignored),
         cancelledAfterAccept: Number(row.cancelled_after_accept), noShowByPhotographer: Number(row.no_show_by_photographer),
       })),
@@ -207,6 +225,7 @@ export async function unlinkLine(req: Request, db: QueryDatabase): Promise<Respo
   }
 }
 
+const siteUrl = () => process.env.URL || 'https://photography-invite.netlify.app'
 const LINE_BOT_ID = () => process.env.LINE_BOT_BASIC_ID?.trim() || '@955tdsfq'
 
 /** A new single-use link for an approved photographer. Opening it sends "LINK <token>" to the bot. Older unused links stop working. */
@@ -256,8 +275,20 @@ export async function assignLineUser(req: Request, db: QueryDatabase): Promise<R
     if (known.length === 0 || approved.length === 0) return json(404, { error: 'That LINE user or photographer was not found.' })
     const taken = rows(await db.sql`SELECT 1 FROM photographer_availability WHERE channel = ${userId}`)
     if (taken.length > 0) return json(409, { error: 'That LINE user is already linked.' })
-    await sqlLineStore(db).link(photographerId, userId)
-    return json(200, { ok: true })
+    const store = sqlLineStore(db)
+    await store.link(photographerId, userId)
+    // The first message they get asks for their language; the payout card follows their choice. Best effort.
+    let messaged = false
+    const line = lineSettings()
+    if (line) {
+      try {
+        await realLineApi(line.token).push(userId, [languageChooser(true)])
+        messaged = true
+      } catch (error) {
+        console.error(`line assign: welcome message failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+      }
+    }
+    return json(200, { ok: true, messaged })
   } catch (error) {
     return saveFailed('line assign', error)
   }
@@ -271,5 +302,26 @@ export async function setupLineMenu(): Promise<Response> {
     return json(200, await publishRichMenu(token))
   } catch (error) {
     return json(502, { error: error instanceof Error ? error.message : 'LINE did not accept the menu.' })
+  }
+}
+
+/** Sends the payout form link again, in LINE, with a new single-use token. */
+export async function resendPayoutLink(req: Request, db: QueryDatabase): Promise<Response> {
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Photographer not found.' })
+  const line = lineSettings()
+  if (!line) return json(503, { error: 'LINE is not configured.' })
+  try {
+    const found = rows(await db.sql`
+      SELECT l.name, av.channel, av.language FROM photographer_leads l LEFT JOIN photographer_availability av ON av.photographer_id = l.id
+      WHERE l.id = ${Number(id)} AND l.status = 'approved'
+    `)[0]
+    if (!found) return json(404, { error: 'Only an approved photographer can get a payout link.' })
+    if (!found.channel) return json(409, { error: 'This photographer is not linked to LINE yet.' })
+    const link = payoutLink(siteUrl(), await createPayoutToken(db, id))
+    await realLineApi(line.token).push(text(found.channel), localize([bankDetailsCard(text(found.name).split(/\s+/)[0] ?? '', link)], found.language === 'en' ? 'en' : 'th'))
+    return json(200, { ok: true })
+  } catch (error) {
+    return saveFailed('payout link', error)
   }
 }

@@ -5,9 +5,10 @@ import {
   type BookingRec, type Candidate, type Deps, type Messenger,
 } from './dispatchEngine.ts'
 import { lineSignatureIsValid, type LineApi, type LineMessage } from './line.ts'
-import { both, jobFlex, offerFlex, shareLocationReply, text, type Pay } from './lineFlex.ts'
+import { allSetCard, bankDetailsCard, both, contactLines, earnLine, jobFlex, localize, offerFlex, paidOnLine, sessionLine, sessionReminder, shareLocationReply, text, withQuickReply, type Lang, type Pay } from './lineFlex.ts'
 
-export type Person = { id: string; name: string }
+/** `language` is 'th' unless they chose English; 'both' only appears in tests. */
+export type Person = { id: string; name: string; language: Lang }
 export type Earnings = {
   /** Earned and not yet paid out. */
   unpaid: number
@@ -21,8 +22,14 @@ export type LineStore = {
   /** True the first time an event id is seen, false for a redelivery. */
   claimEvent(eventId: string): Promise<boolean>
   byUser(userId: string): Promise<Person | null>
+  /** Saves the photographer's language for every bot message to them. */
+  setLanguage(photographerId: string, language: 'en' | 'th'): Promise<void>
   /** Uses up a link token. Returns the approved photographer it belongs to, or null when it is unknown or already used. */
   redeemLinkToken(token: string): Promise<Person | null>
+  /** Payout details are on file for the photographer. */
+  payoutComplete(photographerId: string): Promise<boolean>
+  /** A new single-use link token (7 days) for the payout form. Older unused ones stop working. */
+  createPayoutToken(photographerId: string): Promise<string>
   /** Links the LINE user to the photographer and drops them from the unlinked list. */
   link(photographerId: string, userId: string): Promise<void>
   /** Notes a LINE user that is not linked to any photographer yet. */
@@ -36,8 +43,11 @@ export type LineStore = {
   pay(booking: BookingRec): Promise<Pay>
   earnings(photographerId: string): Promise<Earnings>
   /** Scheduled, assigned jobs starting within 2 hours that were not reminded yet. */
-  dueReminders(now: number): Promise<{ booking: BookingRec; userId: string }[]>
+  dueReminders(now: number): Promise<{ booking: BookingRec; userId: string; language: Lang }[]>
   markReminded(bookingId: string): Promise<void>
+  /** In-progress sessions that end within 10 minutes and were not reminded yet. */
+  dueSessionReminders(now: number): Promise<{ booking: BookingRec; userId: string; language: Lang }[]>
+  markSessionReminded(bookingId: string): Promise<void>
 }
 
 // ---- The messenger ----
@@ -45,7 +55,7 @@ export type LineStore = {
 /** Offers, assignments and reminders are pushed. Everything else is a free reply, or goes to the base messenger. */
 export function lineMessenger(base: Messenger, line: LineApi, store: Pick<LineStore, 'pay'>, now: () => number): Messenger {
   const reach = async (to: Candidate, messages: LineMessage[]) => {
-    if (to.channel) await line.push(to.channel, messages)
+    if (to.channel) await line.push(to.channel, localize(messages, to.language))
   }
   return {
     ...base,
@@ -56,7 +66,7 @@ export function lineMessenger(base: Messenger, line: LineApi, store: Pick<LineSt
       await base.sendOffer(to, booking, offer)
     },
     async sendAssignment(to, booking, details) {
-      await reach(to, [text(both('You got the job!', 'คุณได้งานนี้แล้ว!')), jobFlex(booking, now(), dispatchConfig.customerNoShowAfterMs)])
+      await reach(to, [text(`${both('You got the job!', 'คุณได้งานนี้แล้ว!')}\n${earnLine(await store.pay(booking))}\n${contactLines(booking)}\n${both("When you meet, ask for the customer's 4-digit PIN and enter it here.", 'เมื่อพบลูกค้า กรุณาขอรหัส PIN 4 หลักแล้วกรอกที่นี่')}`), jobFlex(booking, now(), dispatchConfig.customerNoShowAfterMs)])
       await base.sendAssignment(to, booking, details)
     },
     // "Taken" is told as a free reply if they tap the offer; no push.
@@ -69,11 +79,16 @@ export function lineMessenger(base: Messenger, line: LineApi, store: Pick<LineSt
 /** Pushes the 2 hour reminder for scheduled jobs. Called by the scheduled job. */
 export async function sendReminders(store: LineStore, line: LineApi, now: number): Promise<number> {
   const due = await store.dueReminders(now)
-  for (const { booking, userId } of due) {
-    await line.push(userId, [text(both('Reminder: your job starts within 2 hours.', 'เตือนความจำ: งานของคุณเริ่มภายใน 2 ชั่วโมง')), jobFlex(booking, now, dispatchConfig.customerNoShowAfterMs)])
+  for (const { booking, userId, language } of due) {
+    await line.push(userId, localize([text(both('Reminder: your job starts within 2 hours.', 'เตือนความจำ: งานของคุณเริ่มภายใน 2 ชั่วโมง')), jobFlex(booking, now, dispatchConfig.customerNoShowAfterMs)], language))
     await store.markReminded(booking.id)
   }
-  return due.length
+  const ending = await store.dueSessionReminders(now)
+  for (const { userId, language, booking } of ending) {
+    await line.push(userId, localize([text(sessionReminder)], language))
+    await store.markSessionReminded(booking.id)
+  }
+  return due.length + ending.length
 }
 
 // ---- The webhook ----
@@ -83,6 +98,8 @@ export type BotContext = {
   line: LineApi
   store: LineStore
   deps: Deps
+  /** The public site, for the payout form link. */
+  siteUrl: string
 }
 
 type LineEvent = {
@@ -108,7 +125,12 @@ export async function handleLineWebhook(req: Request, ctx: BotContext): Promise<
     try {
       if (event.webhookEventId && !(await ctx.store.claimEvent(event.webhookEventId))) continue
       const replies = await handleEvent(ctx, event)
-      if (replies.length > 0 && event.replyToken) await ctx.line.reply(event.replyToken, replies)
+      if (replies.length > 0 && event.replyToken) {
+        // Everything goes out in the photographer's language. Someone who is not linked yet gets both.
+        const userId = event.source?.userId
+        const who = userId ? await ctx.store.byUser(userId) : null
+        await ctx.line.reply(event.replyToken, localize(replies, who?.language ?? 'both'))
+      }
     } catch (error) {
       // One bad event must not make LINE redeliver the whole batch.
       console.error(`line event failed: ${error instanceof Error ? error.message : 'unknown error'}`)
@@ -121,11 +143,20 @@ const WELCOME = both(
   'Welcome to Tripframe! If you applied as a photographer, open the personal link we sent you — or wait, we\'ll link your account soon.',
   'ยินดีต้อนรับสู่ Tripframe หากคุณสมัครเป็นช่างภาพ โปรดเปิดลิงก์ส่วนตัวที่เราส่งให้ หรือรอสักครู่ เราจะเชื่อมต่อบัญชีให้คุณ',
 )
-const linkedMessage = (name: string) =>
-  both(
-    `You're linked to Tripframe as ${name}. Job offers will arrive in this chat — accept quickly to get the job.`,
-    'เชื่อมต่อบัญชีเรียบร้อยแล้ว! งานถ่ายภาพจะถูกส่งมาที่แชทนี้ โปรดตอบรับงานโดยเร็วเพื่อรับงาน',
-  )
+export const payoutLink = (siteUrl: string, token: string) => `${siteUrl.replace(/\/+$/, '')}/payout-details/?token=${encodeURIComponent(token)}`
+
+/** Asks the photographer to pick Thai or English. Shown in both languages, because their language is not set yet. */
+export const languageChooser = (onboarding: boolean): LineMessage =>
+  withQuickReply('Welcome to Tripframe! Choose your language / เลือกภาษา', [
+    { type: 'postback', label: 'ไทย', data: `a=lang&l=th${onboarding ? '&o=1' : ''}`, displayText: 'ไทย' },
+    { type: 'postback', label: 'English', data: `a=lang&l=en${onboarding ? '&o=1' : ''}`, displayText: 'English' },
+  ])
+
+/** The card after the language choice: the payout form link, or the "how jobs work" card when payout details are already on file. */
+export async function onboardingMessage(store: Pick<LineStore, 'payoutComplete' | 'createPayoutToken'>, person: Person, siteUrl: string): Promise<LineMessage> {
+  if (await store.payoutComplete(person.id)) return allSetCard()
+  return bankDetailsCard(person.name, payoutLink(siteUrl, await store.createPayoutToken(person.id)))
+}
 
 /** "LINK <token>", the message the personal link opens in the chat. */
 const LINK_MESSAGE = /^LINK\s+([A-Za-z0-9_-]{16,64})$/i
@@ -145,7 +176,7 @@ async function handleEvent(ctx: BotContext, event: LineEvent): Promise<LineMessa
     const owner = token ? await ctx.store.redeemLinkToken(token) : null
     if (owner) {
       await ctx.store.link(owner.id, userId)
-      return [text(linkedMessage(owner.name))]
+      return [languageChooser(true)]
     }
     return unlinked(ctx, userId)
   }
@@ -178,6 +209,7 @@ async function handleText(ctx: BotContext, person: Person, userId: string, input
     await ctx.store.setState(userId, null)
     return enterPin(ctx, person, state.slice(4), input)
   }
+  if (['language', 'ภาษา', 'language / ภาษา'].includes(input.toLowerCase())) return [languageChooser(false)]
   const menu = MENU[input.toLowerCase()]
   if (menu) return handleMenu(ctx, person, menu)
   return []
@@ -220,6 +252,12 @@ const refreshed = async (ctx: BotContext, bookingId: string): Promise<LineMessag
 async function handlePostback(ctx: BotContext, person: Person, userId: string, data: URLSearchParams): Promise<LineMessage[]> {
   const action = data.get('a')
   if (action === 'menu') return handleMenu(ctx, person, data.get('m') ?? '')
+  if (action === 'lang') {
+    const language = data.get('l') === 'en' ? 'en' : 'th'
+    await ctx.store.setLanguage(person.id, language)
+    // Right after linking the next card is the bank details one; later it is just a confirmation.
+    return data.get('o') === '1' ? [await onboardingMessage(ctx.store, person, ctx.siteUrl)] : [text(language === 'en' ? 'Language: English' : 'ภาษา: ไทย')]
+  }
 
   if (action === 'accept' || action === 'decline') {
     const offerId = data.get('o') ?? ''
@@ -249,7 +287,10 @@ async function handlePostback(ctx: BotContext, person: Person, userId: string, d
     if (result.ok) return [text(both('Marked as customer no-show. Thank you.', 'บันทึกว่าลูกค้าไม่มาแล้ว ขอบคุณ'))]
     return [text(result.error === 'too_early' ? both('Please wait 15 minutes after checking in.', 'กรุณารอ 15 นาทีหลังเช็คอิน') : both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
   }
-  if (action === 'done') return (await completeBooking(ctx.deps, bookingId)) ? [text(both('Job complete. Great work!', 'งานเสร็จสมบูรณ์ ขอบคุณ!'))] : [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
+  if (action === 'done') {
+    if (!(await completeBooking(ctx.deps, bookingId))) return [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
+    return [text(`${both('Job complete. Great work!', 'งานเสร็จสมบูรณ์ ขอบคุณ!')}\n${paidOnLine(await ctx.store.pay(booking), ctx.deps.now())}`)]
+  }
   return []
 }
 
@@ -267,7 +308,9 @@ async function handleLocation(ctx: BotContext, person: Person, lat: number, lng:
 async function enterPin(ctx: BotContext, person: Person, bookingId: string, pin: string): Promise<LineMessage[]> {
   const result = await arriveBooking(ctx.deps, bookingId, person.id, pin)
   if (result.ok) {
-    return [text(both('Payment confirmed — enjoy the shoot!', 'ยืนยันการชำระเงินแล้ว — ขอให้ถ่ายภาพอย่างสนุก!')), ...(await refreshed(ctx, bookingId))]
+    const started = await ctx.deps.store.booking(bookingId)
+    const times = started?.sessionStartedAt ? `\n${sessionLine(started.sessionStartedAt, started.hours)}` : ''
+    return [text(`${both('Payment confirmed — enjoy the shoot!', 'ยืนยันการชำระเงินแล้ว — ขอให้ถ่ายภาพอย่างสนุก!')}${times}`), ...(await refreshed(ctx, bookingId))]
   }
   if (result.error === 'wrong_pin') {
     return [text(both(`Wrong PIN. ${result.attemptsLeft} attempts left. Tap Enter PIN to try again.`, `PIN ไม่ถูกต้อง เหลือ ${result.attemptsLeft} ครั้ง กด "ใส่ PIN" เพื่อลองอีกครั้ง`))]
@@ -282,11 +325,13 @@ export async function sendPayoutReceipt(
   line: LineApi,
   userId: string,
   payout: { amount: number; currency: string; reference: string; paidOn: string; jobs: number; methodLabel: string },
+  language: Lang = 'both',
 ): Promise<void> {
-  const via = payout.methodLabel ? ` · ${payout.methodLabel}` : ''
-  await line.push(userId, [
+  const labels: Record<string, string> = { 'Bank transfer': both('Bank transfer', 'โอนผ่านธนาคาร'), PromptPay: both('PromptPay', 'พร้อมเพย์'), TrueMoney: both('TrueMoney', 'ทรูมันนี่') }
+  const via = payout.methodLabel ? ` · ${labels[payout.methodLabel] ?? payout.methodLabel}` : ''
+  await line.push(userId, localize([
     text(
       `${both('Payout sent', 'โอนเงินแล้ว')}\n${payout.amount} ${payout.currency} · ${payout.jobs} ${both('jobs', 'งาน').replace('\n', ' / ')}${via}\n${both(`Date: ${payout.paidOn}`, `วันที่: ${payout.paidOn}`)}\n${both(`Reference: ${payout.reference}`, `เลขอ้างอิง: ${payout.reference}`)}`,
     ),
-  ])
+  ], language))
 }

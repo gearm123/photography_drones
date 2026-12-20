@@ -28,6 +28,8 @@ export type BookingRec = {
   mode: 'now' | 'scheduled'
   service: string
   hours: number
+  /** What the photographer earns, saved when the booking was made. Null for older bookings. */
+  photographerPay: number | null
   startAt: Date
   regionName: string | null
   country: string | null
@@ -44,6 +46,8 @@ export type BookingRec = {
   assignedAt: Date | null
   etaMinutes: number | null
   checkedInAt: Date | null
+  /** When the correct PIN was entered: the paid session starts here and runs for the booked hours. */
+  sessionStartedAt: Date | null
   /** Where the photographer shared their location when checking in. */
   checkedInLat: number | null
   checkedInLng: number | null
@@ -68,6 +72,10 @@ export type Candidate = {
   services: string[]
   available: boolean
   channel: string | null
+  /** The language of bot messages to this photographer. */
+  language: 'en' | 'th' | 'both'
+  /** Payout details are on file. Without them no offers are sent. */
+  payoutReady: boolean
   reliability: Reliability
   /** Bookings already assigned to this photographer. */
   busy: { start: Date; hours: number }[]
@@ -147,6 +155,7 @@ function overlaps(booking: BookingRec, candidate: Candidate): boolean {
 export function isEligible(booking: BookingRec, candidate: Candidate, messenger: Messenger): boolean {
   return (
     candidate.active &&
+    candidate.payoutReady &&
     regionMatches(booking, candidate) &&
     candidate.services.includes(booking.service) &&
     messenger.isLinked(candidate) &&
@@ -330,7 +339,7 @@ async function startShoot(d: Deps, booking: BookingRec, from: string): Promise<A
     return { ok: false, error: 'payment_issue' }
   }
   // A correct PIN is also proof of arrival.
-  const moved = await d.store.update(booking.id, { status: 'in_progress', checkedInAt: booking.checkedInAt ?? new Date(d.now()) }, [from])
+  const moved = await d.store.update(booking.id, { status: 'in_progress', checkedInAt: booking.checkedInAt ?? new Date(d.now()), sessionStartedAt: new Date(d.now()) }, [from])
   if (moved) await notifyStatus(d, booking, 'in_progress')
   return moved ? { ok: true } : { ok: false, error: 'not_allowed' }
 }

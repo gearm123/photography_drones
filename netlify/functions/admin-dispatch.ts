@@ -1,5 +1,5 @@
 import type { Config } from '@netlify/functions'
-import { assignLineUser, createLineLink, dispatchAction, listDispatch, listPhotographerDispatch, listUnlinkedLineUsers, setAvailability, setupLineMenu, unlinkLine } from './adminDispatchApi.ts'
+import { assignLineUser, createLineLink, dispatchAction, listDispatch, listPhotographerDispatch, listUnlinkedLineUsers, resendPayoutLink, setAvailability, setupLineMenu, unlinkLine } from './adminDispatchApi.ts'
 import { sessionIsValid } from './adminSession.ts'
 import { database, json } from './leadHttp.ts'
 
@@ -10,6 +10,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (path.endsWith('/availability')) return req.method === 'POST' ? setAvailability(req, db) : json(405, { error: 'Method not allowed.' })
   if (path.endsWith('/line-link')) return req.method === 'POST' ? createLineLink(req, db) : json(405, { error: 'Method not allowed.' })
   if (path.endsWith('/line-assign')) return req.method === 'POST' ? assignLineUser(req, db) : json(405, { error: 'Method not allowed.' })
+  if (path.endsWith('/payout-link')) return req.method === 'POST' ? resendPayoutLink(req, db) : json(405, { error: 'Method not allowed.' })
   if (path.endsWith('/line-menu')) return req.method === 'POST' ? setupLineMenu() : json(405, { error: 'Method not allowed.' })
   if (path.endsWith('/line-users')) return req.method === 'GET' ? listUnlinkedLineUsers(db) : json(405, { error: 'Method not allowed.' })
   if (path.endsWith('/line-unlink')) return req.method === 'POST' ? unlinkLine(req, db) : json(405, { error: 'Method not allowed.' })
@@ -25,6 +26,7 @@ export const config: Config = {
     '/api/admin/dispatch/photographers/:id/availability',
     '/api/admin/dispatch/photographers/:id/line-unlink',
     '/api/admin/dispatch/photographers/:id/line-link',
+    '/api/admin/dispatch/photographers/:id/payout-link',
     '/api/admin/dispatch/line-users',
     '/api/admin/dispatch/line-menu',
     '/api/admin/dispatch/line-assign',

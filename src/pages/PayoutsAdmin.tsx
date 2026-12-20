@@ -11,6 +11,7 @@ type Balance = {
   lastPayout: { amount: number; currency: string; reference: string; paidOn: string } | null
 }
 type History = { id: string; photographerId: string; name: string; amount: number; currency: string; reference: string; paidOn: string; from: string; to: string }
+type WiseBatch = { reference: string; from: string; to: string; csv: string; exported: { photographerId: string; name: string; amount: number; jobs: number }[]; missing: { photographerId: string; name: string; owed: number; jobs: number }[] }
 type Listing = { balances: Balance[]; history: History[]; keyConfigured: boolean }
 
 const fieldClass = 'mt-1 w-full rounded-2xl border border-line bg-foam px-3 py-2 text-base text-ink outline-none'
@@ -38,9 +39,10 @@ export function PayoutsAdmin() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
-  const [method, setMethod] = useState({ method: 'promptpay', accountName: '', accountNumber: '', bankName: '' })
+  const [method, setMethod] = useState({ method: 'bank', accountName: '', accountNumber: '', bankName: '' })
   const [paying, setPaying] = useState<string | null>(null)
   const [pay, setPay] = useState({ reference: '', paidOn: today() })
+  const [batch, setBatch] = useState<WiseBatch | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -86,6 +88,68 @@ export function PayoutsAdmin() {
           <input type="date" className={fieldClass} value={to} onChange={(event) => setTo(event.target.value)} />
         </label>
       </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={Boolean(busy)}
+          onClick={() =>
+            void run('wise', async () => {
+              const result = (await request(`/api/admin/payouts/wise-export?from=${from}&to=${to}`)) as unknown as Omit<WiseBatch, 'from' | 'to'>
+              setBatch({ ...result, from, to })
+              if (result.csv) {
+                const link = document.createElement('a')
+                link.href = URL.createObjectURL(new Blob([result.csv], { type: 'text/csv' }))
+                link.download = `wise-batch-${from}-to-${to}.csv`
+                link.click()
+                URL.revokeObjectURL(link.href)
+              }
+            })
+          }
+        >
+          {busy === 'wise' ? 'Exporting…' : 'Export Wise batch CSV'}
+        </button>
+      </div>
+      {batch ? (
+        <div className="mt-4 rounded-2xl border border-line bg-foam p-4 text-sm">
+          <p className="font-medium">Wise batch · {batch.reference}</p>
+          {batch.exported.length > 0 ? (
+            <>
+              <p className="mt-1 text-muted">In the file: {batch.exported.map((item) => `${item.name} ${item.amount.toLocaleString('en')} THB`).join(' · ')}</p>
+              <button
+                type="button"
+                className={`${buttonClass} mt-3`}
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  if (!window.confirm(`Mark ${batch.exported.length} photographers as paid for ${batch.from} to ${batch.to}? Do this after the Wise batch is sent.`)) return
+                  void run('batch-paid', async () => {
+                    const results: string[] = []
+                    for (const item of batch.exported) {
+                      try {
+                        await send(`/api/admin/payouts/${item.photographerId}/pay`, 'POST', { from: batch.from, to: batch.to, reference: batch.reference, paidOn: today() })
+                        results.push(`${item.name}: paid`)
+                      } catch (problem) {
+                        results.push(`${item.name}: ${problem instanceof Error ? problem.message : 'failed'}`)
+                      }
+                    }
+                    setNotice(`Marked as paid. ${results.join(' · ')}`)
+                    setBatch(null)
+                  })
+                }}
+              >
+                {busy === 'batch-paid' ? 'Saving…' : 'Mark batch as paid'}
+              </button>
+            </>
+          ) : (
+            <p className="mt-1 text-muted">No photographer with bank details is owed anything in this range, so there is no file.</p>
+          )}
+          {batch.missing.length > 0 ? (
+            <p className="mt-3 text-clay">
+              Missing bank details, not in the file: {batch.missing.map((item) => `${item.name} (${item.owed.toLocaleString('en')} THB, ${item.jobs} jobs)`).join(' · ')}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {error ? <p role="alert" className="mt-4 text-sm text-clay">{error}</p> : null}
       {notice ? <p className="mt-4 text-sm">{notice}</p> : null}
       {data && !data.keyConfigured ? (
@@ -120,7 +184,7 @@ export function PayoutsAdmin() {
                   onClick={() => {
                     setEditing(row.photographerId)
                     setPaying(null)
-                    setMethod({ method: row.payoutMethod?.method ?? 'promptpay', accountName: row.payoutMethod?.details?.accountName ?? '', accountNumber: row.payoutMethod?.details?.accountNumber ?? '', bankName: row.payoutMethod?.details?.bankName ?? '' })
+                    setMethod({ method: row.payoutMethod?.method ?? 'bank', accountName: row.payoutMethod?.details?.accountName ?? '', accountNumber: row.payoutMethod?.details?.accountNumber ?? '', bankName: row.payoutMethod?.details?.bankName ?? '' })
                   }}
                 >
                   Edit payout method

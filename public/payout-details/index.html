@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Payout details — Tripframe · ข้อมูลการรับเงิน</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      body { margin: 0; background: #f4f1ea; color: #1a1814; font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.6; }
+      main { max-width: 30rem; margin: 0 auto; padding: 2rem 1.25rem; }
+      h1 { font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; font-size: 1.9rem; margin: 0.5rem 0; }
+      .brand { font-size: 1.35rem; font-weight: 600; }
+      .card { background: #fffcf8; border: 1px solid #ddd4c6; border-radius: 1.4rem; padding: 1.5rem; margin-top: 1rem; }
+      label { display: block; margin-top: 1rem; font-weight: 500; }
+      label small { display: block; font-weight: 400; color: #4f4a42; }
+      input, select { box-sizing: border-box; width: 100%; min-height: 3rem; margin-top: 0.35rem; padding: 0 0.9rem; border: 1px solid #ddd4c6; border-radius: 0.9rem; background: #fff; font: inherit; }
+      button { width: 100%; min-height: 3rem; margin-top: 1.5rem; border: 0; border-radius: 999px; background: #14564f; color: #fffcf8; font: 500 1rem "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+      button:disabled { opacity: 0.6; }
+      .weekly { margin-top: 1.25rem; padding: 0.75rem 1rem; border-radius: 0.9rem; background: #eef4f1; font-size: 0.95rem; }
+      .error { color: #9c3d24; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="brand">Tripframe</span>
+      <h1 id="title">Payout details<br />ข้อมูลการรับเงิน</h1>
+      <p id="message" role="status">Loading… / กำลังโหลด…</p>
+      <form id="form" class="card" hidden novalidate>
+        <p id="hello"></p>
+        <label>Account holder name · ชื่อเจ้าของบัญชี<input id="accountName" autocomplete="name" maxlength="80" required /></label>
+        <label>Thai bank · ธนาคารไทย<select id="bankName" required></select></label>
+        <label>Bank account number · เลขที่บัญชีธนาคาร
+          <small>10 to 15 digits · 10-15 หลัก</small>
+          <input id="accountNumber" inputmode="numeric" autocomplete="off" maxlength="20" required />
+        </label>
+        <label>PromptPay mobile number (optional) · เบอร์พร้อมเพย์ (ไม่บังคับ)
+          <small>10 digits, e.g. 0812345678 · 10 หลัก เช่น 0812345678</small>
+          <input id="promptPay" inputmode="tel" autocomplete="tel" maxlength="20" />
+        </label>
+        <p id="weekly" class="weekly">We pay weekly: every Monday for all jobs completed the previous week (Mon–Sun), straight to your Thai bank account. Money usually arrives within 1–2 business days.<br />เราจ่ายเงินทุกสัปดาห์: ทุกวันจันทร์ สำหรับงานที่เสร็จในสัปดาห์ก่อนหน้า (จันทร์–อาทิตย์) โอนเข้าบัญชีธนาคารไทยของคุณโดยตรง โดยปกติเงินจะเข้าภายใน 1–2 วันทำการ</p>
+        <p id="error" class="error" role="alert" hidden></p>
+        <button id="save" type="submit">Save · บันทึก</button>
+        <p><small>Your details are stored encrypted and used only to pay you.<br />ข้อมูลของคุณถูกเข้ารหัสและใช้เพื่อการจ่ายเงินให้คุณเท่านั้น</small></p>
+      </form>
+    </main>
+    <script>
+      const token = new URLSearchParams(location.search).get('token') || ''
+      const $ = (id) => document.getElementById(id)
+      const message = $('message')
+      const form = $('form')
+      const show = (text) => { message.textContent = text; message.hidden = false }
+      async function load() {
+        const response = await fetch('/api/payout-form?token=' + encodeURIComponent(token)).catch(() => null)
+        const data = response ? await response.json().catch(() => null) : null
+        if (!response || !response.ok || !data) {
+          show((data && data.error) || 'Could not load this page. Please try again. / โหลดหน้านี้ไม่ได้ กรุณาลองอีกครั้ง')
+          return
+        }
+        $('hello').textContent = 'Hi ' + data.name + ' / สวัสดี ' + data.name
+        $('bankName').replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Choose your bank · เลือกธนาคาร' }), ...data.banks.map((bank) => Object.assign(document.createElement('option'), { value: bank, textContent: bank })))
+        message.hidden = true
+        form.hidden = false
+      }
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        $('error').hidden = true
+        $('save').disabled = true
+        const response = await fetch('/api/payout-form', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, accountName: $('accountName').value, bankName: $('bankName').value, accountNumber: $('accountNumber').value, promptPay: $('promptPay').value }),
+        }).catch(() => null)
+        const data = response ? await response.json().catch(() => null) : null
+        if (response && response.ok) {
+          form.hidden = true
+          show('Saved. You are all set — check LINE. / บันทึกแล้ว เรียบร้อย ดูข้อความใน LINE ได้เลย')
+          return
+        }
+        $('error').textContent = (data && data.error) || 'Could not save. Please try again. / บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง'
+        $('error').hidden = false
+        $('save').disabled = false
+      })
+      void load()
+    </script>
+  </body>
+</html>

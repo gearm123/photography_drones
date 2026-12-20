@@ -290,6 +290,19 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
     setBusy(false)
   }
 
+  async function resendPayout() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await post(`/api/admin/dispatch/photographers/${id}/payout-link`, {})
+      setNotice('Payout link sent in LINE.')
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The link could not be sent.')
+    }
+    setBusy(false)
+  }
+
   async function copyLink() {
     setBusy(true)
     setError('')
@@ -332,6 +345,13 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
               Copy LINE link
             </button>
           </p>
+          <p className="mt-2">
+            Payout details: {info.payoutComplete ? `complete${info.payoutMasked ? ` · ${info.payoutMasked}` : ''}` : 'missing'}{' '}
+            <button type="button" className={buttonClass} disabled={busy || !info.lineLinked} onClick={() => void resendPayout()}>
+              Resend payout link
+            </button>
+          </p>
+          {info.payoutComplete ? null : <p className="mt-1 text-clay">Not receiving job offers: missing payout details.</p>}
           {notice ? <p role="status" className="mt-1 text-muted">{notice}</p> : null}
           <p className="mt-2 text-muted">
             Accepted {info.accepted} · Declined {info.declined} · Ignored {info.ignored} · Cancelled after accepting {info.cancelledAfterAccept} · Photographer no-shows {info.noShowByPhotographer}
