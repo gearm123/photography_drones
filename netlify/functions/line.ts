@@ -6,6 +6,8 @@ export type LineMessage = Record<string, unknown>
 export type LineApi = {
   push(to: string, messages: LineMessage[]): Promise<void>
   reply(replyToken: string, messages: LineMessage[]): Promise<void>
+  /** The display name of a LINE user, or null when it cannot be read. */
+  profile?(userId: string): Promise<string | null>
 }
 
 export function lineSettings(): { secret: string; token: string } | null {
@@ -36,5 +38,14 @@ export function realLineApi(token: string): LineApi {
   return {
     push: (to, messages) => send('push', { to, messages: messages.slice(0, 5) }),
     reply: (replyToken, messages) => send('reply', { replyToken, messages: messages.slice(0, 5) }),
+    async profile(userId) {
+      const response = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(userId)}`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000),
+      })
+      if (!response.ok) return null
+      const body = (await response.json().catch(() => null)) as { displayName?: unknown } | null
+      return typeof body?.displayName === 'string' ? body.displayName : null
+    },
   }
 }

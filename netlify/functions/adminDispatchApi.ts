@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { actionIsDispatchSimulation, type DispatchAdminAction } from '../../src/lib/dispatchAdmin.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import {
@@ -5,6 +6,7 @@ import {
   type Deps,
 } from './dispatchEngine.ts'
 import { configuredDeps, sqlLineStore } from './lineStore.ts'
+import { publishRichMenu } from './lineRichMenu.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { launchRegions } from '../../src/lib/regions.ts'
 import { paypalSettings } from './paypal.ts'
@@ -193,7 +195,7 @@ export async function setAvailability(req: Request, db: QueryDatabase): Promise<
   }
 }
 
-/** Unlinks a photographer's LINE account; they link again by typing their phone number. */
+/** Unlinks a photographer's LINE account; they link again with a new personal link. */
 export async function unlinkLine(req: Request, db: QueryDatabase): Promise<Response> {
   const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
   if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Photographer not found.' })
@@ -202,5 +204,72 @@ export async function unlinkLine(req: Request, db: QueryDatabase): Promise<Respo
     return json(200, { ok: true })
   } catch (error) {
     return saveFailed('line unlink', error)
+  }
+}
+
+const LINE_BOT_ID = () => process.env.LINE_BOT_BASIC_ID?.trim() || '@955tdsfq'
+
+/** A new single-use link for an approved photographer. Opening it sends "LINK <token>" to the bot. Older unused links stop working. */
+export async function createLineLink(req: Request, db: QueryDatabase): Promise<Response> {
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Photographer not found.' })
+  try {
+    const found = rows(await db.sql`SELECT id FROM photographer_leads WHERE id = ${Number(id)} AND status = 'approved'`)
+    if (found.length === 0) return json(404, { error: 'Only an approved photographer can get a LINE link.' })
+    const token = randomBytes(18).toString('base64url')
+    await db.sql`DELETE FROM line_link_tokens WHERE photographer_id = ${Number(id)} AND used_at IS NULL`
+    await db.sql`INSERT INTO line_link_tokens (token, photographer_id) VALUES (${token}, ${Number(id)})`
+    return json(200, { url: `https://line.me/R/oaMessage/${LINE_BOT_ID()}/?${encodeURIComponent(`LINK ${token}`)}` })
+  } catch (error) {
+    return saveFailed('line link', error)
+  }
+}
+
+/** LINE users who added the bot without a valid link, and the approved photographers that have no LINE account yet. */
+export async function listUnlinkedLineUsers(db: QueryDatabase): Promise<Response> {
+  try {
+    const users = rows(await db.sql`SELECT line_user_id, display_name, last_seen_at FROM line_unlinked_users ORDER BY last_seen_at DESC LIMIT 100`)
+    const photographers = rows(await db.sql`
+      SELECT l.id, l.name FROM photographer_leads l LEFT JOIN photographer_availability av ON av.photographer_id = l.id
+      WHERE l.status = 'approved' AND av.channel IS NULL ORDER BY l.name
+    `)
+    return json(200, {
+      users: users.map((row) => ({ userId: text(row.line_user_id), displayName: row.display_name == null ? null : text(row.display_name), seenAt: iso(row.last_seen_at) })),
+      photographers: photographers.map((row) => ({ id: text(row.id), name: text(row.name) })),
+    })
+  } catch (error) {
+    return saveFailed('unlinked line users', error)
+  }
+}
+
+/** Links an unlinked LINE user to a photographer chosen by the admin. */
+export async function assignLineUser(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const { userId, photographerId } = parsed.body
+  if (typeof userId !== 'string' || !userId || typeof photographerId !== 'string' || !/^\d{1,15}$/.test(photographerId)) {
+    return json(400, { error: 'Send { userId, photographerId }.' })
+  }
+  try {
+    const known = rows(await db.sql`SELECT 1 FROM line_unlinked_users WHERE line_user_id = ${userId}`)
+    const approved = rows(await db.sql`SELECT id FROM photographer_leads WHERE id = ${Number(photographerId)} AND status = 'approved'`)
+    if (known.length === 0 || approved.length === 0) return json(404, { error: 'That LINE user or photographer was not found.' })
+    const taken = rows(await db.sql`SELECT 1 FROM photographer_availability WHERE channel = ${userId}`)
+    if (taken.length > 0) return json(409, { error: 'That LINE user is already linked.' })
+    await sqlLineStore(db).link(photographerId, userId)
+    return json(200, { ok: true })
+  } catch (error) {
+    return saveFailed('line assign', error)
+  }
+}
+
+/** Publishes the photographer rich menu on the LINE channel and reports the default menu id LINE now returns. */
+export async function setupLineMenu(): Promise<Response> {
+  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim()
+  if (!token) return json(503, { error: 'LINE_CHANNEL_ACCESS_TOKEN is not set.' })
+  try {
+    return json(200, await publishRichMenu(token))
+  } catch (error) {
+    return json(502, { error: error instanceof Error ? error.message : 'LINE did not accept the menu.' })
   }
 }

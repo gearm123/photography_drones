@@ -1,12 +1,11 @@
 // The LINE bot: the messenger that reaches photographers, and the webhook that turns taps into dispatch actions.
 // Storage and the LINE API come in through LineStore and LineApi, so it is tested without either.
-import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import {
   acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, enRoute, photographerAtLocation,
   type BookingRec, type Candidate, type Deps, type Messenger,
 } from './dispatchEngine.ts'
 import { lineSignatureIsValid, type LineApi, type LineMessage } from './line.ts'
-import { both, jobFlex, offerFlex, shareLocationReply, text, withQuickReply, type Pay } from './lineFlex.ts'
+import { both, jobFlex, offerFlex, shareLocationReply, text, type Pay } from './lineFlex.ts'
 
 export type Person = { id: string; name: string }
 export type Earnings = {
@@ -22,9 +21,12 @@ export type LineStore = {
   /** True the first time an event id is seen, false for a redelivery. */
   claimEvent(eventId: string): Promise<boolean>
   byUser(userId: string): Promise<Person | null>
-  /** Approved photographers whose phone ends with these digits. */
-  byPhone(digits: string): Promise<(Person & { linkedUser: string | null })[]>
+  /** Uses up a link token. Returns the approved photographer it belongs to, or null when it is unknown or already used. */
+  redeemLinkToken(token: string): Promise<Person | null>
+  /** Links the LINE user to the photographer and drops them from the unlinked list. */
   link(photographerId: string, userId: string): Promise<void>
+  /** Notes a LINE user that is not linked to any photographer yet. */
+  rememberUnlinked(userId: string, displayName: string | null): Promise<void>
   unlink(photographerId: string): Promise<void>
   setAvailable(photographerId: string, available: boolean): Promise<void>
   getState(userId: string): Promise<string | null>
@@ -81,7 +83,6 @@ export type BotContext = {
   line: LineApi
   store: LineStore
   deps: Deps
-  signupUrl: string
 }
 
 type LineEvent = {
@@ -116,25 +117,38 @@ export async function handleLineWebhook(req: Request, ctx: BotContext): Promise<
   return new Response('ok', { status: 200 })
 }
 
-const GREETING = both(
-  'Welcome to Tripframe! To link your account, type the phone number you signed up with.',
-  'ยินดีต้อนรับสู่ Tripframe! เพื่อเชื่อมบัญชี กรุณาพิมพ์เบอร์โทรที่คุณใช้สมัคร',
+const WELCOME = both(
+  'Welcome to Tripframe! If you applied as a photographer, open the personal link we sent you — or wait, we\'ll link your account soon.',
+  'ยินดีต้อนรับสู่ Tripframe หากคุณสมัครเป็นช่างภาพ โปรดเปิดลิงก์ส่วนตัวที่เราส่งให้ หรือรอสักครู่ เราจะเชื่อมต่อบัญชีให้คุณ',
 )
+const linkedMessage = (name: string) =>
+  both(
+    `You're linked to Tripframe as ${name}. Job offers will arrive in this chat — accept quickly to get the job.`,
+    'เชื่อมต่อบัญชีเรียบร้อยแล้ว! งานถ่ายภาพจะถูกส่งมาที่แชทนี้ โปรดตอบรับงานโดยเร็วเพื่อรับงาน',
+  )
 
-const signupReply = (ctx: BotContext, message: string): LineMessage =>
-  withQuickReply(message, [{ type: 'uri', label: 'Sign up · สมัคร', uri: ctx.signupUrl }])
+/** "LINK <token>", the message the personal link opens in the chat. */
+const LINK_MESSAGE = /^LINK\s+([A-Za-z0-9_-]{16,64})$/i
 
 async function handleEvent(ctx: BotContext, event: LineEvent): Promise<LineMessage[]> {
   const userId = event.source?.userId
   if (!userId) return []
   const person = await ctx.store.byUser(userId)
 
-  if (event.type === 'follow') return person ? [text(both(`Welcome back, ${person.name}!`, `ยินดีต้อนรับกลับ ${person.name}!`))] : [signupReply(ctx, GREETING)]
+  if (event.type === 'follow') return person ? [text(both(`Welcome back, ${person.name}!`, `ยินดีต้อนรับกลับ ${person.name}!`))] : unlinked(ctx, userId)
   if (event.type === 'unfollow') {
     if (person) await ctx.store.setAvailable(person.id, false)
     return []
   }
-  if (!person) return event.type === 'message' && event.message?.type === 'text' ? linkByPhone(ctx, userId, event.message.text ?? '') : [signupReply(ctx, GREETING)]
+  if (!person) {
+    const token = event.type === 'message' && event.message?.type === 'text' ? LINK_MESSAGE.exec((event.message.text ?? '').trim())?.[1] : undefined
+    const owner = token ? await ctx.store.redeemLinkToken(token) : null
+    if (owner) {
+      await ctx.store.link(owner.id, userId)
+      return [text(linkedMessage(owner.name))]
+    }
+    return unlinked(ctx, userId)
+  }
 
   if (event.type === 'postback') return handlePostback(ctx, person, userId, new URLSearchParams(event.postback?.data ?? ''))
   if (event.type === 'message' && event.message?.type === 'location') {
@@ -144,22 +158,11 @@ async function handleEvent(ctx: BotContext, event: LineEvent): Promise<LineMessa
   return []
 }
 
-/** The user typed a phone number: link them to the approved photographer with that number. */
-async function linkByPhone(ctx: BotContext, userId: string, input: string): Promise<LineMessage[]> {
-  const normalized = bestEffortPhone(input)
-  const digits = (normalized ?? input).replace(/\D/g, '')
-  if (digits.length < 8) return [signupReply(ctx, GREETING)]
-  const matches = await ctx.store.byPhone(digits.slice(-9))
-  const free = matches.filter((match) => !match.linkedUser || match.linkedUser === userId)
-  if (matches.length === 0) {
-    return [signupReply(ctx, both('We could not find that number. Sign up first, or try another number.', 'ไม่พบเบอร์นี้ กรุณาสมัครก่อน หรือลองเบอร์อื่น'))]
-  }
-  // A number that is already linked to someone else, or matches several people, is not linked automatically.
-  if (free.length !== 1) return [text(both('That number cannot be linked here. Please contact support.', 'ไม่สามารถเชื่อมเบอร์นี้ได้ กรุณาติดต่อทีมงาน'))]
-  await ctx.store.link(free[0]!.id, userId)
-  return [
-    text(both(`Linked! Hi ${free[0]!.name}. Use the menu to go Available and see your jobs.`, `เชื่อมบัญชีแล้ว! สวัสดี ${free[0]!.name} ใช้เมนูเพื่อเปิดรับงานและดูงานของคุณ`)),
-  ]
+/** Someone without a valid link token: keep them for the admin to assign, and welcome them. */
+async function unlinked(ctx: BotContext, userId: string): Promise<LineMessage[]> {
+  const name = await ctx.line.profile?.(userId).catch(() => null)
+  await ctx.store.rememberUnlinked(userId, name ?? null)
+  return [text(WELCOME)]
 }
 
 const MENU: Record<string, string> = {
@@ -177,7 +180,7 @@ async function handleText(ctx: BotContext, person: Person, userId: string, input
   }
   const menu = MENU[input.toLowerCase()]
   if (menu) return handleMenu(ctx, person, menu)
-  return [text(both('Use the menu below: Available, Offline, My jobs, My earnings.', 'ใช้เมนูด้านล่าง: ว่าง ออฟไลน์ งานของฉัน รายได้'))]
+  return []
 }
 
 async function handleMenu(ctx: BotContext, person: Person, menu: string): Promise<LineMessage[]> {

@@ -32,16 +32,26 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
       `)[0]
       return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '' } : null
     },
-    async byPhone(digits) {
-      return rows(await db.sql`
-        SELECT l.id, l.name, av.channel FROM photographer_leads l LEFT JOIN photographer_availability av ON av.photographer_id = l.id
-        WHERE l.status = 'approved' AND regexp_replace(coalesce(l.phone_normalized, l.phone), '\\D', '', 'g') LIKE ${`%${digits}`}
-      `).map((row) => ({ id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '', linkedUser: row.channel == null ? null : text(row.channel) }))
+    async redeemLinkToken(token) {
+      const row = rows(await db.sql`
+        UPDATE line_link_tokens t SET used_at = now()
+        FROM photographer_leads l
+        WHERE t.token = ${token} AND t.used_at IS NULL AND l.id = t.photographer_id AND l.status = 'approved'
+        RETURNING l.id, l.name
+      `)[0]
+      return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '' } : null
     },
     async link(photographerId, userId) {
       await db.sql`
         INSERT INTO photographer_availability (photographer_id, channel, updated_at) VALUES (${Number(photographerId)}, ${userId}, now())
         ON CONFLICT (photographer_id) DO UPDATE SET channel = EXCLUDED.channel, updated_at = now()
+      `
+      await db.sql`DELETE FROM line_unlinked_users WHERE line_user_id = ${userId}`
+    },
+    async rememberUnlinked(userId, displayName) {
+      await db.sql`
+        INSERT INTO line_unlinked_users (line_user_id, display_name) VALUES (${userId}, ${displayName})
+        ON CONFLICT (line_user_id) DO UPDATE SET display_name = COALESCE(EXCLUDED.display_name, line_unlinked_users.display_name), last_seen_at = now()
       `
     },
     async unlink(photographerId) {

@@ -89,6 +89,7 @@ const SECRET = 'channel-secret'
 type Sent = { kind: 'push' | 'reply'; to: string; messages: LineMessage[] }
 const sent: Sent[] = []
 const lineApi: LineApi = {
+  async profile(id) { return id === 'UNONAME' ? null : `Name of ${id}` },
   async push(to, messages) { sent.push({ kind: 'push', to, messages }) },
   async reply(token, messages) { sent.push({ kind: 'reply', to: token, messages }) },
 }
@@ -99,11 +100,14 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
   const state = new Map<string, string>()
   const available = new Map<string, boolean>()
   const reminded: string[] = []
+  const tokens = new Map<string, { id: string; used: boolean }>([['tok-ada-0123456789abc', { id: '1', used: false }]])
+  const unlinkedUsers = new Map<string, string | null>()
   const store: LineStore = {
     async claimEvent(id) { if (seen.has(id)) return false; seen.add(id); return true },
     async byUser(user): Promise<Person | null> { const p = people.find((x) => x.user === user); return p ? { id: p.id, name: p.name } : null },
-    async byPhone(digits) { return people.filter((p) => p.phone.replace(/\D/g, '').endsWith(digits)).map((p) => ({ id: p.id, name: p.name, linkedUser: p.user })) },
-    async link(id, user) { people.find((p) => p.id === id)!.user = user },
+    async redeemLinkToken(token) { const hit = tokens.get(token); if (!hit || hit.used) return null; hit.used = true; const p = people.find((x) => x.id === hit.id)!; return { id: p.id, name: p.name } },
+    async link(id, user) { people.find((p) => p.id === id)!.user = user; unlinkedUsers.delete(user) },
+    async rememberUnlinked(user, name) { unlinkedUsers.set(user, name) },
     async unlink(id) { people.find((p) => p.id === id)!.user = null },
     async setAvailable(id, value) { available.set(id, value) },
     async getState(user) { return state.get(user) ?? null },
@@ -117,7 +121,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     },
     async markReminded(id) { reminded.push(id) },
   }
-  return { store, available, state, reminded }
+  return { store, available, state, reminded, tokens, unlinkedUsers }
 }
 
 const sign = (body: string) => createHmac('sha256', SECRET).update(body).digest('base64')
@@ -176,21 +180,35 @@ const lineStore = makeLineStore(people, () => [...w.store.bookings.values()])
 const base: Messenger = w.deps.messenger
 const messenger = lineMessenger(base, lineApi, lineStore.store, () => clock)
 const deps: Deps = { ...w.deps, messenger }
-const ctx: BotContext = { secret: SECRET, line: lineApi, store: lineStore.store, deps, signupUrl: 'https://example.test/signup' }
+const ctx: BotContext = { secret: SECRET, line: lineApi, store: lineStore.store, deps }
 
 assert.equal((await send(ctx, [], 'bad-signature')).status, 401)
 
-// Linking by phone number.
+// Linking with a personal link token. There is no phone-number linking.
+const WELCOME_EN = "Welcome to Tripframe! If you applied as a photographer, open the personal link we sent you — or wait, we'll link your account soon."
 await send(ctx, [{ type: 'follow', source: user('UADA') }])
-assert.ok(lastReply().includes('phone number') && lastReply().includes('ยินดีต้อนรับ') && lastReply().includes('https://example.test/signup'))
-await send(ctx, [saysText('UADA', '0999999999')])
-assert.ok(lastReply().includes('could not find') && lastReply().includes('example.test/signup'))
-await send(ctx, [saysText('UADA', '+66 83 333 3333')])
-assert.ok(lastReply().includes('cannot be linked'), 'already linked to another LINE user')
-assert.equal(people[0]!.user, null)
+assert.ok(lastReply().includes(WELCOME_EN) && lastReply().includes('ยินดีต้อนรับสู่ Tripframe หากคุณสมัครเป็นช่างภาพ'))
+assert.ok(!/menu/i.test(lastReply()))
+assert.equal(lineStore.unlinkedUsers.get('UADA'), 'Name of UADA', 'a follower is kept with their display name')
 await send(ctx, [saysText('UADA', '081-111-1111')])
+assert.equal(people[0]!.user, null, 'a phone number no longer links')
+assert.ok(lastReply().includes(WELCOME_EN))
+await send(ctx, [saysText('UADA', 'LINK not-a-real-token-0123456')])
+assert.equal(people[0]!.user, null, 'an unknown token does not link')
+await send(ctx, [saysText('UNONAME', 'hello')])
+assert.equal(lineStore.unlinkedUsers.get('UNONAME'), null)
+await send(ctx, [saysText('UADA', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA')
-assert.ok(lastReply().includes('Linked!') && lastReply().includes('เชื่อมบัญชีแล้ว'))
+assert.ok(lastReply().includes("You're linked to Tripframe as Ada. Job offers will arrive in this chat — accept quickly to get the job.") && lastReply().includes('เชื่อมต่อบัญชีเรียบร้อยแล้ว! งานถ่ายภาพจะถูกส่งมาที่แชทนี้ โปรดตอบรับงานโดยเร็วเพื่อรับงาน'))
+assert.ok(!lineStore.unlinkedUsers.has('UADA'), 'linking removes them from the unlinked list')
+await send(ctx, [saysText('UOTHER2', 'LINK tok-ada-0123456789abc')])
+assert.equal(people[0]!.user, 'UADA', 'a used token cannot link a second account')
+assert.ok(lineStore.unlinkedUsers.has('UOTHER2'))
+{
+  const before = sent.length
+  await send(ctx, [saysText('UADA', 'random chatter')])
+  assert.equal(sent.length, before, 'a linked photographer typing free text gets no "use the menu" reply')
+}
 people[1]!.user = 'UBO'
 
 // Redelivery of the same event does nothing twice.

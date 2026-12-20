@@ -248,6 +248,7 @@ function Offers({ booking }: { booking: DispatchBooking }) {
 export function PhotographerDispatchControls({ id }: { id: string }) {
   const [info, setInfo] = useState<PhotographerDispatch | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
@@ -277,7 +278,7 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
   }
 
   async function unlink() {
-    if (!window.confirm('Unlink this photographer from LINE? They will have to link again with their phone number.')) return
+    if (!window.confirm('Unlink this photographer from LINE? They will need a new LINE link.')) return
     setBusy(true)
     setError('')
     try {
@@ -285,6 +286,25 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
       await load()
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The change failed.')
+    }
+    setBusy(false)
+  }
+
+  async function copyLink() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await post(`/api/admin/dispatch/photographers/${id}/line-link`, {})
+      const url = String(data.url ?? '')
+      try {
+        await navigator.clipboard.writeText(url)
+        setNotice('LINE link copied. It works once.')
+      } catch {
+        window.prompt('Copy this LINE link (it works once):', url)
+      }
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The link could not be made.')
     }
     setBusy(false)
   }
@@ -307,8 +327,12 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
               <button type="button" className={buttonClass} disabled={busy} onClick={() => void unlink()}>
                 Unlink LINE
               </button>
-            ) : null}
+            ) : null}{' '}
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => void copyLink()}>
+              Copy LINE link
+            </button>
           </p>
+          {notice ? <p role="status" className="mt-1 text-muted">{notice}</p> : null}
           <p className="mt-2 text-muted">
             Accepted {info.accepted} · Declined {info.declined} · Ignored {info.ignored} · Cancelled after accepting {info.cancelledAfterAccept} · Photographer no-shows {info.noShowByPhotographer}
           </p>
@@ -329,5 +353,97 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
         <p className="mt-2 text-muted">Loading…</p>
       )}
     </div>
+  )
+}
+
+type UnlinkedUser = { userId: string; displayName: string | null; seenAt: string | null }
+
+/** LINE users who added the bot or wrote to it without a valid link: pick the photographer they are. */
+export function UnlinkedLineUsers() {
+  const [users, setUsers] = useState<UnlinkedUser[]>([])
+  const [photographers, setPhotographers] = useState<{ id: string; name: string }[]>([])
+  const [picked, setPicked] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [menuResult, setMenuResult] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const data = await request('/api/admin/dispatch/line-users')
+      setUsers(data.users as UnlinkedUser[])
+      setPhotographers(data.photographers as { id: string; name: string }[])
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The LINE users are unavailable.')
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function assign(userId: string) {
+    const photographerId = picked[userId]
+    if (!photographerId) return
+    setBusy(userId)
+    setError('')
+    let failed = ''
+    try {
+      await post('/api/admin/dispatch/line-assign', { userId, photographerId })
+    } catch (problem) {
+      failed = problem instanceof Error ? problem.message : 'The assignment failed.'
+    }
+    await load()
+    if (failed) setError(failed)
+    setBusy('')
+  }
+
+  async function setUpMenu() {
+    setBusy('menu')
+    setMenuResult(null)
+    try {
+      const data = await post('/api/admin/dispatch/line-menu', {})
+      setMenuResult({ ok: true, text: `LINE menu created. Default menu id: ${String(data.defaultRichMenuId || 'none')}` })
+    } catch (problem) {
+      setMenuResult({ ok: false, text: problem instanceof Error ? problem.message : 'The LINE menu could not be set up.' })
+    }
+    setBusy('')
+  }
+
+  return (
+    <section className="mb-10 rounded-2xl border border-line p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">Unlinked LINE users</h3>
+        <button type="button" className={buttonClass} disabled={busy === 'menu'} onClick={() => void setUpMenu()}>
+          {busy === 'menu' ? 'Setting up…' : 'Set up LINE menu'}
+        </button>
+      </div>
+      {menuResult ? (
+        <p role={menuResult.ok ? 'status' : 'alert'} className={`mt-2 break-words ${menuResult.ok ? 'text-muted' : 'text-clay'}`}>{menuResult.text}</p>
+      ) : null}
+      {error ? <p role="alert" className="mt-2 text-clay">{error}</p> : null}
+      {users.length === 0 ? <p className="mt-2 text-muted">No one is waiting to be linked.</p> : null}
+      <ul className="mt-2 space-y-2">
+        {users.map((user) => (
+          <li key={user.userId} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-40 font-medium">{user.displayName ?? 'Unknown name'}</span>
+            <span className="text-muted">{when(user.seenAt)}</span>
+            <select
+              aria-label={`Photographer for ${user.displayName ?? user.userId}`}
+              className="min-h-10 rounded-full border border-line bg-white px-3"
+              value={picked[user.userId] ?? ''}
+              onChange={(event) => setPicked((now) => ({ ...now, [user.userId]: event.target.value }))}
+            >
+              <option value="">Choose a photographer</option>
+              {photographers.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+            <button type="button" className={buttonClass} disabled={!picked[user.userId] || busy === user.userId} onClick={() => void assign(user.userId)}>
+              Assign
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

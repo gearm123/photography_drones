@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { serviceOptions } from '../lib/leadRules.ts'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
-import { DispatchAdmin } from './DispatchAdmin.tsx'
+import { DispatchAdmin, UnlinkedLineUsers } from './DispatchAdmin.tsx'
 import { PayoutsAdmin } from './PayoutsAdmin.tsx'
 import { PhotographerAdmin } from './PhotographerAdmin.tsx'
 import { PricingAdmin } from './PricingAdmin.tsx'
@@ -292,6 +292,7 @@ function LeadLists({
       <>
         {tabs}
         <div className="mt-12">
+          <UnlinkedLineUsers />
           <DispatchAdmin />
         </div>
       </>
