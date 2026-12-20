@@ -14,6 +14,14 @@ type Filter = 'all' | BookingStatus
 
 const filters: { value: Filter; label: string }[] = [{ value: 'all', label: 'All' }, ...bookingStatuses]
 
+const refundReasonLabels: Record<string, string> = {
+  no_show: "Photographer didn't show",
+  left_early: 'Photographer left early',
+  poor_quality: 'Very poor quality',
+  behavior: 'Behavior',
+  other: 'Other',
+}
+
 function formatWhen(value: string, timeZone?: string) {
   return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value))
 }
@@ -89,6 +97,30 @@ export function BookingAdmin() {
     setBusy('')
   }
 
+  async function decide(booking: AdminBooking, decision: 'full' | 'partial' | 'reject') {
+    const left = booking.capturedAmount - booking.refundedAmount
+    let amount: number | undefined
+    if (decision === 'partial') {
+      const answer = window.prompt(`Refund how much of ${left} ${booking.currency} for ${booking.reference}? The photographer's pay is cut in proportion.`)
+      if (answer === null) return
+      amount = Number(answer)
+    } else if (!window.confirm(decision === 'full' ? `Refund ${left} ${booking.currency} in full for ${booking.reference}? The photographer gets nothing for this job.` : `Reject the problem report for ${booking.reference}? The photographer is paid as normal.`)) return
+    setBusy(`${booking.id}:decision`)
+    setError('')
+    setFailed(null)
+    try {
+      await request(`/api/admin/bookings/${booking.id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'refund_decision', decision, amount }),
+      })
+    } catch (problem) {
+      setFailed({ id: booking.id, message: problem instanceof Error ? problem.message : 'The decision could not be saved.' })
+    }
+    await load()
+    setBusy('')
+  }
+
   async function act(booking: AdminBooking, action: BookingAction) {
     const refund = booking.status === 'confirmed' ? ' This does not refund the payment.' : ''
     const fee = action === 'cancel_fee' ? ' The late-cancel fee is charged and the rest of the hold is released.' : action === 'cancel' ? ' Nothing is charged; the hold is released.' : ''
@@ -112,6 +144,7 @@ export function BookingAdmin() {
   }
 
   const all = bookings ?? []
+  const reports = all.filter((booking) => booking.status === 'refund_requested')
   const visible = filter === 'all' ? all : all.filter((booking) => booking.status === filter)
 
   return (
@@ -119,6 +152,46 @@ export function BookingAdmin() {
       <h2 id="bookings" className="text-3xl">
         Bookings
       </h2>
+      {reports.length > 0 ? (
+        <div className="mt-6 rounded-[1.4rem] border border-clay bg-foam p-5 sm:p-6" aria-labelledby="refund-requests">
+          <h3 id="refund-requests" className="text-2xl">
+            Refund requests ({reports.length})
+          </h3>
+          <ul className="mt-4 space-y-4">
+            {reports.map((booking) => (
+              <li key={booking.id} className="rounded-2xl border border-line p-4 text-sm">
+                <p className="font-medium">
+                  {booking.reference} · {booking.customerName} · {booking.total.toLocaleString('en')} {booking.currency} (captured {booking.capturedAmount}, refunded {booking.refundedAmount})
+                </p>
+                <p className="mt-1 text-muted">
+                  Photographer {booking.photographerName || '—'} · {serviceTierNames[booking.service as ServiceId] ?? booking.service} {booking.hours}h · reported {booking.refundRequestedAt ? formatWhen(booking.refundRequestedAt) : ''}
+                </p>
+                <p className="mt-1">Rating: {booking.rating !== null ? `${booking.rating}/5${booking.ratingComment ? ` · “${booking.ratingComment}”` : ''}` : 'none'}</p>
+                <p className="mt-1">
+                  <span className="font-medium">{refundReasonLabels[booking.refundReason] ?? booking.refundReason}</span>
+                  {booking.refundText ? `: “${booking.refundText}”` : ''}
+                </p>
+                {failed?.id === booking.id ? (
+                  <p role="alert" className="mt-2 text-clay">
+                    {failed.message}
+                  </p>
+                ) : null}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="inline-flex min-h-11 items-center rounded-full border border-clay px-4 font-medium text-clay hover:bg-sand disabled:opacity-60" disabled={Boolean(busy)} onClick={() => void decide(booking, 'full')}>
+                    Refund full
+                  </button>
+                  <button type="button" className="inline-flex min-h-11 items-center rounded-full border border-clay px-4 font-medium text-clay hover:bg-sand disabled:opacity-60" disabled={Boolean(busy)} onClick={() => void decide(booking, 'partial')}>
+                    Refund partial (amount)
+                  </button>
+                  <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-sea px-4 font-medium text-foam hover:bg-sea-deep disabled:opacity-60" disabled={Boolean(busy)} onClick={() => void decide(booking, 'reject')}>
+                    Reject
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter bookings">
         {filters.map((item) => {
           const count = item.value === 'all' ? all.length : all.filter((booking) => booking.status === item.value).length

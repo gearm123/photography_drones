@@ -135,6 +135,23 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
       }
       return due
     },
+    async dueNoShowPrompts(now) {
+      const found = rows(await db.sql`
+        SELECT b.id, av.channel, av.language FROM bookings b JOIN photographer_availability av ON av.photographer_id = b.assigned_photographer_id
+        WHERE b.status = 'en_route' AND b.checked_in_at IS NOT NULL AND av.channel IS NOT NULL
+          AND (b.noshow_prompt_sent_at IS NULL OR b.noshow_prompt_sent_at < b.checked_in_at)
+          AND b.checked_in_at + interval '15 minutes' <= ${new Date(now)}
+      `)
+      const due: { booking: BookingRec; userId: string; language: 'en' | 'th' }[] = []
+      for (const row of found) {
+        const booking = await dispatch.booking(text(row.id))
+        if (booking) due.push({ booking, userId: text(row.channel), language: row.language === 'en' ? 'en' : 'th' })
+      }
+      return due
+    },
+    async markNoShowPrompted(bookingId) {
+      await db.sql`UPDATE bookings SET noshow_prompt_sent_at = now() WHERE id = ${Number(bookingId)}`
+    },
     async markSessionReminded(bookingId) {
       await db.sql`UPDATE bookings SET session_reminded_at = now() WHERE id = ${Number(bookingId)}`
     },

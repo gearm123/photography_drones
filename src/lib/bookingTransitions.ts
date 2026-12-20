@@ -6,7 +6,8 @@ export const bookingTransitions: Record<string, readonly string[]> = {
   assigned: ['en_route', 'searching', 'cancelled'],
   en_route: ['in_progress', 'completed_no_show', 'payment_issue', 'searching', 'cancelled'],
   in_progress: ['completed'],
-  completed: [],
+  completed: ['refund_requested'],
+  refund_requested: ['completed'],
   completed_no_show: [],
   cancelled: [],
   no_match: ['searching', 'cancelled'],
@@ -19,7 +20,7 @@ export const bookingTransitions: Record<string, readonly string[]> = {
 }
 
 export const dispatchStatuses = [
-  'payment_pending', 'searching', 'assigned', 'en_route', 'in_progress', 'completed',
+  'payment_pending', 'searching', 'assigned', 'en_route', 'in_progress', 'completed', 'refund_requested',
   'completed_no_show', 'payment_issue', 'cancelled', 'no_match', 'expired',
 ] as const
 

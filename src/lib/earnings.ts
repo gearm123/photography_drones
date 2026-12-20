@@ -1,5 +1,8 @@
 import type { PricingConfig } from './pricing.ts'
 
+/** After a job, the customer has 48 hours to report a problem; the photographer's pay is held until then. */
+export const REFUND_WINDOW_MS = 48 * 3_600_000
+
 /** What a photographer earns for a finished job: first-hour pay plus each extra hour. */
 export function jobPay(config: PricingConfig, service: string, hours: number): number {
   const tier = config.tiers.find((item) => item.id === service)

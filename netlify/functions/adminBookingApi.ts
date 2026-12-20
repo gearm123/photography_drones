@@ -9,6 +9,7 @@ import { paymentProvider } from './paymentProvider.ts'
 import { createPaypalOrder, paypalReturnUrl, paypalSettings } from './paypal.ts'
 import { recordLedger } from './earnings.ts'
 import { refundBooking, settleCancellation } from './bookingPayments.ts'
+import { lineNotifier, resolveRefund, type Decision, type Notifier } from './refunds.ts'
 import { lateCancelFee, loadPricing } from '../../src/lib/pricing.ts'
 
 type Row = Record<string, unknown>
@@ -32,11 +33,12 @@ export async function listBookings(req: Request, db: QueryDatabase): Promise<Res
   }
 }
 
-export async function actOnBooking(req: Request, db: QueryDatabase): Promise<Response> {
+export async function actOnBooking(req: Request, db: QueryDatabase, notify: Notifier = lineNotifier(db), refundFn = refundBooking): Promise<Response> {
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
   if (parsed.body.action === 'delete') return deleteBooking(req, db)
   if (parsed.body.action === 'refund') return refund(req, db, parsed.body.amount)
+  if (parsed.body.action === 'refund_decision') return decideRefund(req, db, parsed.body, notify, refundFn)
   const rule = bookingActions.find((item) => item.value === parsed.body.action)
   if (!rule) return json(400, { error: 'Unknown booking action.' })
 
@@ -147,6 +149,20 @@ async function refund(req: Request, db: QueryDatabase, rawAmount: unknown): Prom
   }
 }
 
+/** Decides a customer's problem report: refund in full, refund part, or reject it. */
+async function decideRefund(req: Request, db: QueryDatabase, body: Record<string, unknown>, notify: Notifier, refundFn: typeof refundBooking): Promise<Response> {
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Booking not found.' })
+  const decision: Decision | null = body.decision === 'full' ? { type: 'full' } : body.decision === 'reject' ? { type: 'reject' } : body.decision === 'partial' && typeof body.amount === 'number' ? { type: 'partial', amount: body.amount } : null
+  if (!decision) return json(400, { error: 'Choose full refund, partial refund with an amount, or reject.' })
+  try {
+    const result = await resolveRefund(db, id, decision, notify, refundFn)
+    return result.ok ? json(200, result) : json(result.status, { error: result.error })
+  } catch (error) {
+    return saveFailed('refund decision', error)
+  }
+}
+
 async function deleteBooking(req: Request, db: QueryDatabase): Promise<Response> {
   const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
   if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Booking not found.' })
@@ -188,6 +204,10 @@ function toAdminBooking(row: Row): AdminBooking {
     refundedAmount: Number(row.refunded_amount ?? 0),
     rating: row.rating == null ? null : Number(row.rating),
     ratingComment: text(row.rating_comment),
+    refundStatus: text(row.refund_status),
+    refundReason: text(row.refund_reason),
+    refundText: text(row.refund_text),
+    refundRequestedAt: row.refund_requested_at ? when(row.refund_requested_at) : '',
     customerLink: customerBookingUrl({ id: row.id, customer_token: row.customer_token }, process.env.BOOKING_SITE_URL),
   }
 }

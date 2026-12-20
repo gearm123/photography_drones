@@ -3,7 +3,7 @@ import { submitBookingForm, type BookingNotice } from '../../src/lib/netlifyForm
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import { paymentProviderName } from '../../src/lib/paymentLinks.ts'
 import { bookingTotal, loadPricing, serviceTierNames, toPublicPricing } from '../../src/lib/pricing.ts'
-import { jobPay } from '../../src/lib/earnings.ts'
+import { jobPay, REFUND_WINDOW_MS } from '../../src/lib/earnings.ts'
 import { scheduledStart } from '../../src/lib/bookingRequest.ts'
 import { canTransition } from '../../src/lib/bookingTransitions.ts'
 import { parseRating } from '../../src/lib/leadRules.ts'
@@ -14,6 +14,7 @@ import { EXPO_PUSH_TOKEN, sendBookingPush } from '../../src/lib/expoPush.ts'
 import { airwallexCheckout } from './airwallex.ts'
 import { cancelQuote, settleCancellation } from './bookingPayments.ts'
 import { updatePhotographerRating } from './earnings.ts'
+import { noNotifier, type Notifier } from './refunds.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paypalReturnUrl } from './paypal.ts'
 import { paymentProvider } from './paymentProvider.ts'
@@ -170,7 +171,7 @@ export async function rateBooking(req: Request, db: QueryDatabase): Promise<Resp
   try {
     const booking = await findBooking(req, db, 1)
     if (!booking) return notFound()
-    if (booking.status !== 'completed' || booking.assigned_photographer_id == null) return json(409, { error: 'You can rate a booking once it is completed.' })
+    if (!['completed', 'refund_requested'].includes(String(booking.status)) || booking.assigned_photographer_id == null) return json(409, { error: 'You can rate a booking once it is completed.' })
     // The condition makes a second rating change nothing.
     const saved = await db.sql`
       UPDATE bookings SET rating = ${rating}, rating_comment = ${comment || null}, rated_at = now(), updated_at = now()
@@ -182,6 +183,45 @@ export async function rateBooking(req: Request, db: QueryDatabase): Promise<Resp
     return json(200, { ok: true })
   } catch (error) {
     return saveFailed('booking rating', error)
+  }
+}
+
+export const refundReasons = ['no_show', 'left_early', 'poor_quality', 'behavior', 'other'] as const
+
+/** When the customer's 48-hour window to report a problem closes: counted from the completion. */
+const windowEnd = (booking: Row): Date | null => {
+  const done = booking.completed_at ?? booking.updated_at
+  return done == null ? null : new Date(new Date(done as string | Date).getTime() + REFUND_WINDOW_MS)
+}
+
+/** The customer reports a problem with a completed job, within 48 hours, once. The photographer's pay is held until admin decides. */
+export async function requestRefund(req: Request, db: QueryDatabase, notify: Notifier = noNotifier): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const reason = String(parsed.body.reason ?? '')
+  if (!(refundReasons as readonly string[]).includes(reason)) return json(400, { error: 'Choose what went wrong.', fields: { reason: 'Choose what went wrong.' } })
+  const description = typeof parsed.body.description === 'string' ? parsed.body.description.trim().replace(/[<>]/g, '') : ''
+  if (description.length > 1000) return json(400, { error: 'Use 1000 characters or fewer.', fields: { description: 'Use 1000 characters or fewer.' } })
+  if (reason === 'other' && description.length < 3) return json(400, { error: 'Please describe the problem.', fields: { description: 'Please describe the problem.' } })
+  try {
+    const booking = await findBooking(req, db, 1)
+    if (!booking) return notFound()
+    if (booking.refund_status != null) return json(409, { error: 'A problem was already reported for this booking.' })
+    if (booking.status !== 'completed' || booking.assigned_photographer_id == null) return json(409, { error: 'You can report a problem once the job is completed.' })
+    const closes = windowEnd(booking)
+    if (!closes || closes.getTime() <= Date.now()) return json(409, { error: 'The 48 hours to report a problem have passed.' })
+    // The conditions make a second report, or one after the window, change nothing.
+    const saved = await db.sql`
+      UPDATE bookings SET status = 'refund_requested', refund_status = 'requested', refund_reason = ${reason}, refund_text = ${description || null},
+        refund_requested_at = now(), updated_at = now()
+      WHERE id = ${Number(booking.id)} AND status = 'completed' AND refund_status IS NULL AND COALESCE(completed_at, updated_at) + interval '48 hours' > now()
+      RETURNING id
+    `
+    if (rows(saved).length === 0) return json(409, { error: 'This booking can no longer be reported.' })
+    await notify(String(booking.assigned_photographer_id), { kind: 'requested', reference: String(booking.reference) })
+    return json(200, { ok: true, refundRequestStatus: 'requested' })
+  } catch (error) {
+    return saveFailed('refund request', error)
   }
 }
 
@@ -341,7 +381,7 @@ async function findBooking(req: Request, db: QueryDatabase, tail: number): Promi
 }
 
 /** Statuses from which the customer may see who their photographer is. */
-const photographerVisible = ['assigned', 'en_route', 'in_progress', 'completed', 'completed_no_show', 'confirmed']
+const photographerVisible = ['assigned', 'en_route', 'in_progress', 'completed', 'refund_requested', 'completed_no_show', 'confirmed']
 
 export function summary(booking: Row, origin = '') {
   const link = booking.status === 'payment_pending' && booking.payment_link ? String(booking.payment_link) : null
@@ -383,6 +423,9 @@ export function summary(booking: Row, origin = '') {
     sessionStartedAt: booking.session_started_at == null ? null : new Date(booking.session_started_at as string | Date).toISOString(),
     sessionEndsAt: booking.session_started_at == null ? null : new Date(new Date(booking.session_started_at as string | Date).getTime() + Number(booking.hours) * 3_600_000).toISOString(),
     pin: booking.pin == null ? null : String(booking.pin),
+    // Completed jobs: until when the customer can report a problem, and what became of the report (requested, refunded, partial, rejected).
+    refundWindowEndsAt: ['completed', 'refund_requested'].includes(String(booking.status)) ? windowEnd(booking)?.toISOString() ?? null : null,
+    refundRequestStatus: booking.refund_status == null ? null : String(booking.refund_status),
     rating: num(booking.rating),
     ratingComment: booking.rating_comment == null ? null : String(booking.rating_comment),
     photographer,

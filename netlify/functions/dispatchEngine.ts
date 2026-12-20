@@ -307,6 +307,17 @@ export async function photographerAtLocation(d: Deps, bookingId: string, lat: nu
   return { within, distanceMeters, ...(unverified ? { unverified } : {}) }
 }
 
+/**
+ * "I've arrived": records the check-in time only (no location), which starts the 15-minute no-show timer.
+ * The booking moves to en_route without telling the customer "on the way". Calling it again changes nothing.
+ */
+export async function photographerArrived(d: Deps, bookingId: string): Promise<boolean> {
+  const booking = await d.store.booking(bookingId)
+  if (!booking || (booking.status !== 'assigned' && booking.status !== 'en_route')) return false
+  if (booking.checkedInAt) return true
+  return d.store.update(bookingId, { status: 'en_route', checkedInAt: new Date(d.now()) }, ['assigned', 'en_route'])
+}
+
 export type ArriveResult =
   | { ok: true }
   | { ok: false; error: 'not_allowed' | 'locked' | 'payment_issue' }

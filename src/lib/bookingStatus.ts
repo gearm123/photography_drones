@@ -7,6 +7,7 @@ export const bookingStatuses = [
   { value: 'en_route', label: 'En route' },
   { value: 'in_progress', label: 'In progress' },
   { value: 'completed', label: 'Completed' },
+  { value: 'refund_requested', label: 'Refund requested' },
   { value: 'completed_no_show', label: 'Completed (no-show)' },
   { value: 'payment_issue', label: 'Payment issue' },
   { value: 'no_match', label: 'No match' },
@@ -69,4 +70,8 @@ export type AdminBooking = {
   customerLink: string
   rating: number | null
   ratingComment: string
+  refundStatus: string
+  refundReason: string
+  refundText: string
+  refundRequestedAt: string
 }

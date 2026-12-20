@@ -22,6 +22,7 @@ export async function recordLedger(db: QueryDatabase, bookingId: string | number
     ON CONFLICT (booking_id) DO NOTHING
     RETURNING id
   `
+  if (kind === 'job' && rows(done).length > 0) await db.sql`UPDATE bookings SET completed_at = COALESCE(completed_at, now()) WHERE id = ${Number(booking.id)}`
   return rows(done).length > 0
 }
 

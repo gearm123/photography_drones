@@ -1,11 +1,11 @@
 // The LINE bot: the messenger that reaches photographers, and the webhook that turns taps into dispatch actions.
 // Storage and the LINE API come in through LineStore and LineApi, so it is tested without either.
 import {
-  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, enRoute, photographerAtLocation,
+  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, photographerArrived, photographerAtLocation,
   type BookingRec, type Candidate, type Deps, type Messenger,
 } from './dispatchEngine.ts'
 import { lineSignatureIsValid, type LineApi, type LineMessage } from './line.ts'
-import { allSetCard, bankDetailsCard, both, contactLines, earnLine, jobFlex, localize, offerFlex, paidOnLine, sessionLine, sessionReminder, shareLocationReply, text, withQuickReply, type Lang, type Pay } from './lineFlex.ts'
+import { allSetCard, bankDetailsCard, both, completeCard, jobFlex, localize, noShowCard, offerFlex, sessionCard, sessionReminder, shareLocationReply, text, withQuickReply, type Lang, type Pay } from './lineFlex.ts'
 
 /** `language` is 'th' unless they chose English; 'both' only appears in tests. */
 export type Person = { id: string; name: string; language: Lang }
@@ -48,6 +48,9 @@ export type LineStore = {
   /** In-progress sessions that end within 10 minutes and were not reminded yet. */
   dueSessionReminders(now: number): Promise<{ booking: BookingRec; userId: string; language: Lang }[]>
   markSessionReminded(bookingId: string): Promise<void>
+  /** En route, arrived 15 minutes ago or more, no PIN yet, and not prompted yet. */
+  dueNoShowPrompts(now: number): Promise<{ booking: BookingRec; userId: string; language: Lang }[]>
+  markNoShowPrompted(bookingId: string): Promise<void>
 }
 
 // ---- The messenger ----
@@ -66,7 +69,7 @@ export function lineMessenger(base: Messenger, line: LineApi, store: Pick<LineSt
       await base.sendOffer(to, booking, offer)
     },
     async sendAssignment(to, booking, details) {
-      await reach(to, [text(`${both('You got the job!', 'คุณได้งานนี้แล้ว!')}\n${earnLine(await store.pay(booking))}\n${contactLines(booking)}\n${both("When you meet, ask for the customer's 4-digit PIN and enter it here.", 'เมื่อพบลูกค้า กรุณาขอรหัส PIN 4 หลักแล้วกรอกที่นี่')}`), jobFlex(booking, now(), dispatchConfig.customerNoShowAfterMs)])
+      await reach(to, [jobFlex(booking, now(), dispatchConfig.customerNoShowAfterMs, await store.pay(booking))])
       await base.sendAssignment(to, booking, details)
     },
     // "Taken" is told as a free reply if they tap the offer; no push.
@@ -80,7 +83,7 @@ export function lineMessenger(base: Messenger, line: LineApi, store: Pick<LineSt
 export async function sendReminders(store: LineStore, line: LineApi, now: number): Promise<number> {
   const due = await store.dueReminders(now)
   for (const { booking, userId, language } of due) {
-    await line.push(userId, localize([text(both('Reminder: your job starts within 2 hours.', 'เตือนความจำ: งานของคุณเริ่มภายใน 2 ชั่วโมง')), jobFlex(booking, now, dispatchConfig.customerNoShowAfterMs)], language))
+    await line.push(userId, localize([text(both('Reminder: your job starts within 2 hours.', 'เตือนความจำ: งานของคุณเริ่มภายใน 2 ชั่วโมง')), jobFlex(booking, now, dispatchConfig.customerNoShowAfterMs, await store.pay(booking))], language))
     await store.markReminded(booking.id)
   }
   const ending = await store.dueSessionReminders(now)
@@ -88,7 +91,12 @@ export async function sendReminders(store: LineStore, line: LineApi, now: number
     await line.push(userId, localize([text(sessionReminder)], language))
     await store.markSessionReminded(booking.id)
   }
-  return due.length + ending.length
+  const waiting = await store.dueNoShowPrompts(now)
+  for (const { booking, userId, language } of waiting) {
+    await line.push(userId, localize([noShowCard(booking)], language))
+    await store.markNoShowPrompted(booking.id)
+  }
+  return due.length + ending.length + waiting.length
 }
 
 // ---- The webhook ----
@@ -183,9 +191,9 @@ async function handleEvent(ctx: BotContext, event: LineEvent): Promise<LineMessa
 
   if (event.type === 'postback') return handlePostback(ctx, person, userId, new URLSearchParams(event.postback?.data ?? ''))
   if (event.type === 'message' && event.message?.type === 'location') {
-    return handleLocation(ctx, person, event.message.latitude ?? NaN, event.message.longitude ?? NaN)
+    return handleLocation(ctx, person, userId, event.message.latitude ?? NaN, event.message.longitude ?? NaN)
   }
-  if (event.type === 'message' && event.message?.type === 'text') return handleText(ctx, person, userId, (event.message.text ?? '').trim())
+  if (event.type === 'message' && event.message?.type === 'text') return handleText(ctx, person, (event.message.text ?? '').trim())
   return []
 }
 
@@ -203,11 +211,11 @@ const MENU: Record<string, string> = {
   'my earnings': 'earnings', earnings: 'earnings', รายได้: 'earnings',
 }
 
-async function handleText(ctx: BotContext, person: Person, userId: string, input: string): Promise<LineMessage[]> {
-  const state = await ctx.store.getState(userId)
-  if (state?.startsWith('pin:') && /^\d{4}$/.test(input)) {
-    await ctx.store.setState(userId, null)
-    return enterPin(ctx, person, state.slice(4), input)
+async function handleText(ctx: BotContext, person: Person, input: string): Promise<LineMessage[]> {
+  // Four digits are the customer's PIN, but only once the photographer has arrived. Before that the confirmed card is shown again.
+  if (/^\d{4}$/.test(input)) {
+    const job = (await ctx.store.jobs(person.id)).find((item) => item.status === 'assigned' || item.status === 'en_route')
+    if (job) return job.status === 'en_route' && job.checkedInAt ? enterPin(ctx, person, job.id, input) : refreshed(ctx, job.id)
   }
   if (['language', 'ภาษา', 'language / ภาษา'].includes(input.toLowerCase())) return [languageChooser(false)]
   const menu = MENU[input.toLowerCase()]
@@ -224,7 +232,7 @@ async function handleMenu(ctx: BotContext, person: Person, menu: string): Promis
     const jobs = await ctx.store.jobs(person.id)
     if (jobs.length === 0) return [text(both('No active jobs.', 'ไม่มีงานในขณะนี้'))]
     const now = ctx.deps.now()
-    return jobs.slice(0, 5).map((job) => jobFlex(job, now, dispatchConfig.customerNoShowAfterMs))
+    return Promise.all(jobs.slice(0, 5).map(async (job) => jobFlex(job, now, dispatchConfig.customerNoShowAfterMs, await ctx.store.pay(job))))
   }
   const earnings = await ctx.store.earnings(person.id)
   const lines = earnings.recent.map((item) => `${item.reference}: ${item.amount} ${earnings.currency}`).join('\n')
@@ -246,7 +254,7 @@ async function ownJob(ctx: BotContext, person: Person, bookingId: string): Promi
 
 const refreshed = async (ctx: BotContext, bookingId: string): Promise<LineMessage[]> => {
   const booking = await ctx.deps.store.booking(bookingId)
-  return booking ? [jobFlex(booking, ctx.deps.now(), dispatchConfig.customerNoShowAfterMs)] : []
+  return booking ? [jobFlex(booking, ctx.deps.now(), dispatchConfig.customerNoShowAfterMs, await ctx.store.pay(booking))] : []
 }
 
 async function handlePostback(ctx: BotContext, person: Person, userId: string, data: URLSearchParams): Promise<LineMessage[]> {
@@ -276,44 +284,57 @@ async function handlePostback(ctx: BotContext, person: Person, userId: string, d
   const booking = await ownJob(ctx, person, bookingId)
   if (!booking) return [text(both('That job is not active for you.', 'งานนี้ไม่ได้อยู่ในรายการของคุณ'))]
 
-  if (action === 'enroute') return (await enRoute(ctx.deps, bookingId)) ? refreshed(ctx, bookingId) : [text(both('Could not update the job.', 'อัปเดตงานไม่ได้'))]
-  if (action === 'here') return [shareLocationReply(both('Please share your LINE location so we can confirm you are there.', 'กรุณาส่งตำแหน่ง LINE ของคุณเพื่อยืนยันว่าคุณถึงแล้ว'))]
-  if (action === 'pin') {
-    await ctx.store.setState(userId, `pin:${bookingId}`)
-    return [text(both("Type the customer's 4-digit PIN.", 'พิมพ์ PIN 4 หลักของลูกค้า'))]
-  }
+  if (action === 'arrived') return (await photographerArrived(ctx.deps, bookingId)) ? refreshed(ctx, bookingId) : [text(both('Could not update the job.', 'อัปเดตงานไม่ได้'))]
   if (action === 'noshow') {
-    const result = await customerNoShow(ctx.deps, bookingId)
-    if (result.ok) return [text(both('Marked as customer no-show. Thank you.', 'บันทึกว่าลูกค้าไม่มาแล้ว ขอบคุณ'))]
-    return [text(result.error === 'too_early' ? both('Please wait 15 minutes after checking in.', 'กรุณารอ 15 นาทีหลังเช็คอิน') : both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
+    const fresh = await ctx.deps.store.booking(bookingId)
+    if (!fresh?.checkedInAt || fresh.status !== 'en_route') return [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
+    if (ctx.deps.now() - fresh.checkedInAt.getTime() < dispatchConfig.customerNoShowAfterMs) return [text(both('Please wait 15 minutes after you arrived.', 'กรุณารอ 15 นาทีหลังจากที่คุณถึง'))]
+    await ctx.store.setState(userId, `noshow:${bookingId}`)
+    return [shareLocationReply(both('Please share your location so we can confirm you are at the meeting point.', 'กรุณาส่งตำแหน่งของคุณเพื่อยืนยันว่าคุณอยู่ที่จุดนัดพบ'))]
   }
+  if (action === 'finish') {
+    if (booking.status !== 'in_progress') return [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
+    return [
+      withQuickReply(both('Finish now?', 'เสร็จสิ้นตอนนี้?'), [
+        { type: 'postback', label: both('Yes', 'ใช่'), data: `a=done&b=${bookingId}`, displayText: both('Yes', 'ใช่') },
+        { type: 'postback', label: both('Not yet', 'ยังไม่'), data: `a=notyet&b=${bookingId}`, displayText: both('Not yet', 'ยังไม่') },
+      ]),
+    ]
+  }
+  if (action === 'notyet') return refreshed(ctx, bookingId)
   if (action === 'done') {
     if (!(await completeBooking(ctx.deps, bookingId))) return [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
-    return [text(`${both('Job complete. Great work!', 'งานเสร็จสมบูรณ์ ขอบคุณ!')}\n${paidOnLine(await ctx.store.pay(booking), ctx.deps.now())}`)]
+    return [completeCard(await ctx.store.pay(booking), ctx.deps.now())]
   }
   return []
 }
 
-async function handleLocation(ctx: BotContext, person: Person, lat: number, lng: number): Promise<LineMessage[]> {
-  const job = (await ctx.store.jobs(person.id)).find((item) => item.status === 'assigned' || item.status === 'en_route')
-  if (!job) return [text(both('No job is waiting for a check-in.', 'ไม่มีงานที่รอเช็คอิน'))]
-  const result = await photographerAtLocation(ctx.deps, job.id, lat, lng)
+/** The location the photographer shares after "Customer didn't come": the no-show counts only at the meeting point; otherwise admin reviews it. */
+async function handleLocation(ctx: BotContext, person: Person, userId: string, lat: number, lng: number): Promise<LineMessage[]> {
+  const state = await ctx.store.getState(userId)
+  if (!state?.startsWith('noshow:')) return [text(both('No location is needed right now.', 'ไม่จำเป็นต้องส่งตำแหน่งในตอนนี้'))]
+  const bookingId = state.slice('noshow:'.length)
+  await ctx.store.setState(userId, null)
+  const job = await ownJob(ctx, person, bookingId)
+  if (!job) return [text(both('That job is not active for you.', 'งานนี้ไม่ได้อยู่ในรายการของคุณ'))]
+  const result = await photographerAtLocation(ctx.deps, bookingId, lat, lng)
   if (!result.within) {
-    const far = result.distanceMeters === null ? '' : ` (${result.distanceMeters} m)`
-    return [shareLocationReply(both(`You are not at the meeting point yet${far}. Move closer and share again.`, `คุณยังไม่ถึงจุดนัดพบ${far} กรุณาเข้าใกล้แล้วส่งตำแหน่งอีกครั้ง`))]
+    await ctx.deps.messenger.alertAdmin(`No-show needs review: ${job.reference}`, `The photographer reported a customer no-show from ${result.distanceMeters ?? 'an unknown number of'} m away from the meeting point.`)
+    return [text(both('We could not confirm you are at the meeting point. Support will review this no-show.', 'ยืนยันว่าคุณอยู่ที่จุดนัดพบไม่ได้ ทีมงานจะตรวจสอบกรณีลูกค้าไม่มา'))]
   }
-  return [text(both("Checked in! Ask the customer for their PIN. If they don't show up, 'No show' appears here after 15 minutes (open My jobs).", 'เช็คอินแล้ว! ขอ PIN จากลูกค้า หากลูกค้าไม่มา ปุ่ม "ลูกค้าไม่มา" จะปรากฏใน "งานของฉัน" หลัง 15 นาที')), ...(await refreshed(ctx, job.id))]
+  const done = await customerNoShow(ctx.deps, bookingId)
+  if (done.ok) return [text(both('Marked as customer no-show. Thank you.', 'บันทึกว่าลูกค้าไม่มาแล้ว ขอบคุณ'))]
+  return [text(done.error === 'too_early' ? both('Please wait 15 minutes after you arrived.', 'กรุณารอ 15 นาทีหลังจากที่คุณถึง') : both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
 }
 
 async function enterPin(ctx: BotContext, person: Person, bookingId: string, pin: string): Promise<LineMessage[]> {
   const result = await arriveBooking(ctx.deps, bookingId, person.id, pin)
   if (result.ok) {
     const started = await ctx.deps.store.booking(bookingId)
-    const times = started?.sessionStartedAt ? `\n${sessionLine(started.sessionStartedAt, started.hours)}` : ''
-    return [text(`${both('Payment confirmed — enjoy the shoot!', 'ยืนยันการชำระเงินแล้ว — ขอให้ถ่ายภาพอย่างสนุก!')}${times}`), ...(await refreshed(ctx, bookingId))]
+    return started ? [sessionCard(started)] : []
   }
   if (result.error === 'wrong_pin') {
-    return [text(both(`Wrong PIN. ${result.attemptsLeft} attempts left. Tap Enter PIN to try again.`, `PIN ไม่ถูกต้อง เหลือ ${result.attemptsLeft} ครั้ง กด "ใส่ PIN" เพื่อลองอีกครั้ง`))]
+    return [text(both(`That PIN isn't right — please check with the customer. ${result.attemptsLeft} tries left.`, `รหัส PIN ไม่ถูกต้อง กรุณาตรวจสอบกับลูกค้า เหลืออีก ${result.attemptsLeft} ครั้ง`))]
   }
   if (result.error === 'locked') return [text(both('Too many wrong PINs. Support has been alerted.', 'ใส่ PIN ผิดหลายครั้ง ทีมงานได้รับแจ้งแล้ว'))]
   if (result.error === 'payment_issue') return [text(both("We couldn't confirm the payment yet. Support is sorting it out; please wait.", 'ยังยืนยันการชำระเงินไม่ได้ ทีมงานกำลังตรวจสอบ กรุณารอสักครู่'))]

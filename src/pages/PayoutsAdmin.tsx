@@ -11,7 +11,7 @@ type Balance = {
   lastPayout: { amount: number; currency: string; reference: string; paidOn: string } | null
 }
 type History = { id: string; photographerId: string; name: string; amount: number; currency: string; reference: string; paidOn: string; from: string; to: string }
-type WiseBatch = { reference: string; from: string; to: string; csv: string; exported: { photographerId: string; name: string; amount: number; jobs: number }[]; missing: { photographerId: string; name: string; owed: number; jobs: number }[] }
+type WiseBatch = { reference: string; asOf: string; from: string; to: string; csv: string; exported: { photographerId: string; name: string; amount: number; jobs: number }[]; missing: { photographerId: string; name: string; owed: number; jobs: number }[] }
 type Listing = { balances: Balance[]; history: History[]; keyConfigured: boolean }
 
 const fieldClass = 'mt-1 w-full rounded-2xl border border-line bg-foam px-3 py-2 text-base text-ink outline-none'
@@ -29,11 +29,11 @@ const send = (url: string, method: string, body: unknown) =>
   request(url, { method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
 
 const today = () => new Date().toISOString().slice(0, 10)
-const monthStart = () => `${today().slice(0, 8)}01`
 
 export function PayoutsAdmin() {
-  const [from, setFrom] = useState(monthStart)
-  const [to, setTo] = useState(today)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const query = [from && `from=${from}`, to && `to=${to}`].filter(Boolean).join('&')
   const [data, setData] = useState<Listing | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -46,12 +46,12 @@ export function PayoutsAdmin() {
 
   const load = useCallback(async () => {
     try {
-      setData((await request(`/api/admin/payouts?from=${from}&to=${to}`)) as unknown as Listing)
+      setData((await request(`/api/admin/payouts?${query}`)) as unknown as Listing)
       setError('')
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The payouts service is unavailable.')
     }
-  }, [from, to])
+  }, [query])
 
   useEffect(() => {
     void load()
@@ -76,15 +76,15 @@ export function PayoutsAdmin() {
         Payouts
       </h2>
       <p className="mt-2 max-w-2xl text-sm text-muted">
-        What each photographer is owed for jobs finished in the date range (Thailand dates) and not yet paid. Pay them outside the site, then mark it paid with the transfer reference.
+        What each photographer is owed for every job that is payable (its 48 hours to report a problem have passed, no open refund request) and not yet paid. The dates below are an optional filter (Thailand dates). Pay them outside the site, then mark it paid with the transfer reference.
       </p>
       <div className="mt-4 flex flex-wrap gap-4">
         <label className="text-sm font-medium">
-          From
+          From (optional)
           <input type="date" className={fieldClass} value={from} onChange={(event) => setFrom(event.target.value)} />
         </label>
         <label className="text-sm font-medium">
-          To
+          To (optional)
           <input type="date" className={fieldClass} value={to} onChange={(event) => setTo(event.target.value)} />
         </label>
       </div>
@@ -95,12 +95,12 @@ export function PayoutsAdmin() {
           disabled={Boolean(busy)}
           onClick={() =>
             void run('wise', async () => {
-              const result = (await request(`/api/admin/payouts/wise-export?from=${from}&to=${to}`)) as unknown as Omit<WiseBatch, 'from' | 'to'>
+              const result = (await request(`/api/admin/payouts/wise-export?${query}`)) as unknown as Omit<WiseBatch, 'from' | 'to'>
               setBatch({ ...result, from, to })
               if (result.csv) {
                 const link = document.createElement('a')
                 link.href = URL.createObjectURL(new Blob([result.csv], { type: 'text/csv' }))
-                link.download = `wise-batch-${from}-to-${to}.csv`
+                link.download = `wise-batch-${from && to ? `${from}-to-${to}` : today()}.csv`
                 link.click()
                 URL.revokeObjectURL(link.href)
               }
@@ -121,12 +121,12 @@ export function PayoutsAdmin() {
                 className={`${buttonClass} mt-3`}
                 disabled={Boolean(busy)}
                 onClick={() => {
-                  if (!window.confirm(`Mark ${batch.exported.length} photographers as paid for ${batch.from} to ${batch.to}? Do this after the Wise batch is sent.`)) return
+                  if (!window.confirm(`Mark ${batch.exported.length} photographers as paid for ${batch.reference}? Do this after the Wise batch is sent.`)) return
                   void run('batch-paid', async () => {
                     const results: string[] = []
                     for (const item of batch.exported) {
                       try {
-                        await send(`/api/admin/payouts/${item.photographerId}/pay`, 'POST', { from: batch.from, to: batch.to, reference: batch.reference, paidOn: today() })
+                        await send(`/api/admin/payouts/${item.photographerId}/pay`, 'POST', { from: batch.from || undefined, to: batch.to || undefined, asOf: batch.asOf, reference: batch.reference, paidOn: today() })
                         results.push(`${item.name}: paid`)
                       } catch (problem) {
                         results.push(`${item.name}: ${problem instanceof Error ? problem.message : 'failed'}`)
@@ -240,7 +240,7 @@ export function PayoutsAdmin() {
                     event.preventDefault()
                     if (!window.confirm(`Mark ${row.owed} ${row.currency} as paid to ${row.name}?`)) return
                     void run(`pay:${row.photographerId}`, async () => {
-                      const result = await send(`/api/admin/payouts/${row.photographerId}/pay`, 'POST', { from, to, reference: pay.reference, paidOn: pay.paidOn })
+                      const result = await send(`/api/admin/payouts/${row.photographerId}/pay`, 'POST', { from: from || undefined, to: to || undefined, reference: pay.reference, paidOn: pay.paidOn })
                       setNotice(`Paid ${String(result.amount)} ${String(result.currency)} to ${row.name}.${result.receiptSent ? ' LINE receipt sent.' : ''}`)
                       setPaying(null)
                     })

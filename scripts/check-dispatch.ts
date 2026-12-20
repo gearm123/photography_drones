@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { dispatchAction } from '../netlify/functions/adminDispatchApi.ts'
 import {
-  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, photographerAtLocation,
+  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, photographerArrived, photographerAtLocation,
   photographerCancels, ranked, retryPayment, tick,
   type BookingRec, type Candidate, type Deps, type Messenger, type Offer, type Payments, type Reliability, type Store,
 } from '../netlify/functions/dispatchEngine.ts'
@@ -297,6 +297,19 @@ await tick(w.deps)
 rec = w.store.bookings.get('1')!
 assert.equal(rec.status, 'searching')
 assert.equal(w.store.people[0]!.reliability.noShowByPhotographer, 1)
+
+// "I've arrived": records the check-in time without a location, once; only for an assigned job.
+w = world([booking()], [photographer(1)])
+assert.equal(await photographerArrived(w.deps, '1'), false, 'not assigned yet')
+await dispatchStart(w.deps, '1')
+await acceptOffer(w.deps, '1', 15)
+assert.equal(await photographerArrived(w.deps, '1'), true)
+rec = w.store.bookings.get('1')!
+assert.equal(rec.status, 'en_route')
+assert.equal(rec.checkedInAt!.getTime(), clock)
+clock += MIN
+assert.equal(await photographerArrived(w.deps, '1'), true)
+assert.equal(w.store.bookings.get('1')!.checkedInAt!.getTime(), clock - MIN, 'the first arrival time is kept')
 
 // Scheduled: a check-in in time keeps the job.
 w = world([booking({ mode: 'scheduled', startAt: new Date(clock + 24 * HOUR) })], [photographer(1)])

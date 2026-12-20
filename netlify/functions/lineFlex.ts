@@ -1,5 +1,6 @@
 // LINE message builders. Texts are written once in English and Thai with both(); localize() keeps one side for the photographer's language.
 // Pure functions, so they are easy to test.
+import { REFUND_WINDOW_MS } from '../../src/lib/earnings.ts'
 import { serviceTierNames, type ServiceId } from '../../src/lib/pricing.ts'
 import type { BookingRec } from './dispatchEngine.ts'
 import type { LineMessage } from './line.ts'
@@ -19,11 +20,6 @@ const clipPlain = (text: string, max: number) => (text.length > max ? `${text.sl
 const clip = (text: string, max: number) => text.replace(PAIR, (_, en: string, th: string) => both(clipPlain(en, max), clipPlain(th, max))).replace(/^([^\u241D]*)$/, (whole) => clipPlain(whole, max))
 export const mapUrl = (b: Pick<BookingRec, 'lat' | 'lng' | 'placeName'>) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.lat != null && b.lng != null ? `${b.lat},${b.lng}` : b.placeName)}`
-
-const whenText = (b: BookingRec) =>
-  b.mode === 'now'
-    ? both('As soon as possible', 'ทันที')
-    : `${new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(b.startAt)} (${both('Thailand time', 'เวลาประเทศไทย')})`
 
 export const postback = (label: string, data: string, displayText?: string) => ({
   type: 'postback',
@@ -66,11 +62,12 @@ export type Pay = { amount: number; currency: string }
 /** ฿1000 for baht, otherwise the amount and currency. */
 export const money = (pay: Pay) => (pay.currency === 'THB' ? `฿${pay.amount}` : `${pay.amount} ${pay.currency}`)
 
-/** Pay goes out every Monday for the previous Mon-Sun week, so a job finished today is paid on the next Monday after today (Thailand time), e.g. "28 Dec". */
-export function nextMondayLabel(nowMs: number): string {
-  const bangkok = new Date(nowMs + 7 * 3_600_000)
-  const ahead = (8 - bangkok.getUTCDay()) % 7 || 7
-  const monday = new Date(bangkok.getTime() + ahead * 86_400_000)
+/** Pay goes out on Mondays for jobs finished at least 48 hours before, so a job is paid on the first Monday (Thailand time, from 00:00) that starts no earlier than 48 hours after it finished, e.g. "28 Dec". */
+export function nextMondayLabel(completedMs: number): string {
+  const due = completedMs + REFUND_WINDOW_MS + 7 * 3_600_000
+  const dayStart = Math.floor(due / 86_400_000) * 86_400_000
+  const first = new Date(dayStart === due ? dayStart : dayStart + 86_400_000)
+  const monday = new Date(first.getTime() + ((8 - first.getUTCDay()) % 7) * 86_400_000)
   return `${monday.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][monday.getUTCMonth()]}`
 }
 
@@ -83,17 +80,28 @@ export const sessionEnd = (start: Date, hours: number) => new Date(start.getTime
 export const sessionLine = (start: Date, hours: number) =>
   both(`Session started at ${clockTime(start)}, ends at ${clockTime(sessionEnd(start, hours))}.`, `เริ่มถ่ายภาพเวลา ${clockTime(start)} สิ้นสุดเวลา ${clockTime(sessionEnd(start, hours))}`)
 
-export const sessionReminder = both('10 minutes left in this session.', 'เหลือเวลาอีก 10 นาที')
+/** What a photographer is told about a customer's problem report on one of their jobs. */
+export type RefundNotice =
+  | { kind: 'requested'; reference: string }
+  | { kind: 'rejected'; pay: Pay; date: string }
+  | { kind: 'refunded' }
+  | { kind: 'partial'; pay: Pay; date: string }
 
-/** The customer's first name and phone, with one-tap call and WhatsApp links, for the "job confirmed" message. */
-export function contactLines(booking: Pick<BookingRec, 'customerName' | 'customerPhone'>): string {
-  const first = booking.customerName.trim().split(/\s+/)[0] ?? ''
-  const digits = booking.customerPhone.replace(/\D/g, '')
-  const links = digits ? `\ntel:${booking.customerPhone.trim().startsWith('+') ? '+' : ''}${digits}\nhttps://wa.me/${digits}` : ''
-  return `${both('Customer', 'ลูกค้า').replace('\n', ' / ')}: ${first} · ${booking.customerPhone}${links}\n${both("Message or call the customer when you're on the way.", 'กรุณาส่งข้อความหรือโทรหาลูกค้าเมื่อคุณกำลังเดินทาง')}`
+export function refundNotice(notice: RefundNotice): LineMessage {
+  if (notice.kind === 'requested') {
+    return text(both(`The customer reported a problem with job ${notice.reference}. Payment for this job is on hold while we review it. We'll contact you.`, `ลูกค้าแจ้งปัญหาเกี่ยวกับงาน ${notice.reference} การจ่ายเงินสำหรับงานนี้ถูกระงับไว้ระหว่างการตรวจสอบ เราจะติดต่อคุณ`))
+  }
+  if (notice.kind === 'rejected') {
+    return text(both(`Review finished: you'll be paid ${money(notice.pay)} on Monday ${notice.date}.`, `ตรวจสอบเสร็จแล้ว: คุณจะได้รับเงิน ${money(notice.pay)} ในวันจันทร์ที่ ${notice.date}`))
+  }
+  if (notice.kind === 'partial') {
+    return text(both(`Review finished: the customer was partly refunded, so your pay for this job is now ${money(notice.pay)}. You'll be paid on Monday ${notice.date}.`, `ตรวจสอบเสร็จแล้ว: ลูกค้าได้รับเงินคืนบางส่วน ค่าจ้างงานนี้จึงเป็น ${money(notice.pay)} คุณจะได้รับเงินในวันจันทร์ที่ ${notice.date}`))
+  }
+  return text(both("Review finished: the customer was refunded, so this job won't be paid.", 'ตรวจสอบเสร็จแล้ว: ลูกค้าได้รับเงินคืน งานนี้จึงไม่ได้รับค่าจ้าง'))
 }
 
-export const earnLine = (pay: Pay) => both(`You'll earn ${money(pay)} for this job.`, `คุณจะได้รับ ${money(pay)} สำหรับงานนี้`)
+export const sessionReminder = both('10 minutes left in this session.', 'เหลือเวลาอีก 10 นาที')
+
 export const paidOnLine = (pay: Pay, nowMs: number) =>
   both(`You'll be paid ${money(pay)} on Monday ${nextMondayLabel(nowMs)}.`, `คุณจะได้รับเงิน ${money(pay)} ในวันจันทร์ที่ ${nextMondayLabel(nowMs)}`)
 
@@ -144,34 +152,88 @@ export function offerFlex(booking: BookingRec, offerId: string, pay: Pay): LineM
   }
 }
 
-/**
- * The job card: who and where, then the next step. Never shows the PIN.
- * "Customer didn't show" only appears 15 minutes after a valid check-in.
- */
-export function jobFlex(booking: BookingRec, now: number, noShowAfterMs: number): LineMessage {
-  const first = booking.customerName.trim().split(/\s+/)[0] ?? ''
+type Button = { label: string; action: Record<string, unknown>; primary?: boolean }
+
+/** A card: a title and a few short lines. */
+function card(alt: string, title: string, lines: string[], buttons: Button[] = []): LineMessage {
+  return flex(alt, bubble(title, lines.map((line) => ['', line] as [string, string]), buttons))
+}
+
+const firstName = (booking: Pick<BookingRec, 'customerName'>) => booking.customerName.trim().split(/\s+/)[0] ?? ''
+const telUri = (phone: string) => `tel:${phone.trim().startsWith('+') ? '+' : ''}${phone.replace(/\D/g, '')}`
+
+/** Job confirmed: who, where, what they earn, and the buttons for the way there. */
+export function confirmedCard(booking: BookingRec, pay: Pay): LineMessage {
+  const service = serviceTierNames[booking.service as ServiceId] ?? booking.service
+  const who = `${firstName(booking)} · ${service} ${booking.hours}h`
   const digits = booking.customerPhone.replace(/\D/g, '')
-  const rows: [string, string][] = [
-    [both('Customer', 'ลูกค้า').replace('\n', ' · '), first],
-    [both('When', 'เวลา').replace('\n', ' · '), whenText(booking)],
-    [both('Place', 'สถานที่').replace('\n', ' · '), booking.placeName],
-  ]
-  if (booking.notes) rows.push([both('Notes', 'หมายเหตุ').replace('\n', ' · '), booking.notes])
-  const id = booking.id
-  const buttons: { label: string; action: Record<string, unknown>; primary?: boolean }[] = []
+  const buttons: Button[] = []
   if (digits) {
+    buttons.push({ label: 'Call', action: { type: 'uri', label: both('Call customer', 'โทรหาลูกค้า'), uri: telUri(booking.customerPhone) } })
     buttons.push({ label: 'WhatsApp', action: { type: 'uri', label: 'WhatsApp', uri: `https://wa.me/${digits}` } })
-    buttons.push({ label: 'Call', action: { type: 'uri', label: both('Call', 'โทร'), uri: `tel:${booking.customerPhone.trim().startsWith('+') ? '+' : ''}${digits}` } })
   }
-  buttons.push({ label: 'Map', action: { type: 'uri', label: both('Map', 'แผนที่'), uri: mapUrl(booking) } })
-  if (booking.status === 'assigned') buttons.push({ label: 'On my way', action: postback(both('On my way', 'ไปแล้ว'), `a=enroute&b=${id}`), primary: true })
-  if (booking.status === 'en_route' && !booking.checkedInAt) buttons.push({ label: "I'm here", action: postback(both("I'm here", 'ถึงแล้ว'), `a=here&b=${id}`), primary: true })
-  if (booking.status === 'en_route' && booking.checkedInAt) {
-    buttons.push({ label: 'Enter PIN', action: postback(both('Enter PIN', 'ใส่ PIN'), `a=pin&b=${id}`), primary: true })
-    if (now - booking.checkedInAt.getTime() >= noShowAfterMs) buttons.push({ label: 'No show', action: postback(both('No-show', 'ลูกค้าไม่มา'), `a=noshow&b=${id}`) })
-  }
-  if (booking.status === 'in_progress') buttons.push({ label: 'Done', action: postback(both('Done', 'เสร็จแล้ว'), `a=done&b=${id}`), primary: true })
-  return flex(both(`Job ${booking.reference}`, `งาน ${booking.reference}`), bubble(`${booking.reference}`, rows, buttons))
+  buttons.push({ label: 'Directions', action: { type: 'uri', label: both('Directions', 'นำทาง'), uri: mapUrl(booking) } })
+  buttons.push({ label: 'Arrived', primary: true, action: postback(both("I've arrived", 'ฉันถึงแล้ว'), `a=arrived&b=${booking.id}`) })
+  return card(
+    both(`Job confirmed: ${who}, ${booking.placeName}. You earn ${money(pay)}.`, `ยืนยันงานแล้ว: ${who}, ${booking.placeName} รายได้ของคุณ ${money(pay)}`),
+    both('Job confirmed ✅', 'ยืนยันงานแล้ว ✅'),
+    [who, `📍 ${booking.placeName}`, both(`You earn ${money(pay)}`, `รายได้ของคุณ ${money(pay)}`)],
+    buttons,
+  )
+}
+
+/** After "I've arrived": ask for the customer's PIN, typed in the chat. After the no-show wait, a button for "customer didn't come". */
+export function pinCard(booking: BookingRec, noShowDue: boolean): LineMessage {
+  const name = firstName(booking)
+  return card(
+    both(`Ask ${name} for their 4-digit PIN and type it in this chat.`, `ขอรหัส PIN 4 หลักจากคุณ${name} แล้วพิมพ์ในแชทนี้`),
+    both('Ask for the PIN 🔢', 'ขอรหัส PIN 🔢'),
+    [
+      both(`Ask ${name} for their 4-digit PIN and type it in this chat.`, `ขอรหัส PIN 4 หลักจากคุณ${name} แล้วพิมพ์ในแชทนี้`),
+      both('The session starts when the PIN is correct.', 'การถ่ายภาพจะเริ่มเมื่อกรอกรหัสถูกต้อง'),
+    ],
+    noShowDue ? [noShowButton(booking)] : [],
+  )
+}
+
+const noShowButton = (booking: Pick<BookingRec, 'id'>): Button => ({ label: 'No show', action: postback(both("Customer didn't come", 'ลูกค้าไม่มา'), `a=noshow&b=${booking.id}`) })
+
+/** Sent 15 minutes after "I've arrived" when no PIN was entered. */
+export function noShowCard(booking: BookingRec): LineMessage {
+  return card(
+    both("15 minutes have passed and no PIN was entered. Customer didn't come?", 'ผ่านไป 15 นาทีแล้วและยังไม่มีการกรอกรหัส PIN ลูกค้าไม่มาใช่ไหม?'),
+    both('Waiting for the customer?', 'รอลูกค้าอยู่หรือไม่?'),
+    [both('15 minutes have passed since you arrived and no PIN was entered.', 'ผ่านไป 15 นาทีนับจากที่คุณถึง และยังไม่มีการกรอกรหัส PIN')],
+    [noShowButton(booking)],
+  )
+}
+
+/** The paid session: its start and end, and a Finish button. */
+export function sessionCard(booking: Pick<BookingRec, 'id' | 'hours' | 'sessionStartedAt'>): LineMessage {
+  const times = booking.sessionStartedAt ? `${clockTime(booking.sessionStartedAt)} – ${clockTime(sessionEnd(booking.sessionStartedAt, booking.hours))}` : ''
+  return card(
+    both(`Session started ${times}. Tap Finish when the shoot is done.`, `เริ่มถ่ายภาพแล้ว ${times} กดเสร็จสิ้นเมื่อถ่ายภาพเสร็จ`),
+    both('Session started 📸', 'เริ่มถ่ายภาพแล้ว 📸'),
+    [...(times ? [times] : []), both('Tap Finish when the shoot is done.', 'กด เสร็จสิ้น เมื่อถ่ายภาพเสร็จ')],
+    [{ label: 'Finish', primary: true, action: postback(both('Finish session', 'เสร็จสิ้น'), `a=finish&b=${booking.id}`) }],
+  )
+}
+
+/** After Finish is confirmed. */
+export function completeCard(pay: Pay, nowMs: number): LineMessage {
+  const paidOn = paidOnLine(pay, nowMs)
+  return card(
+    both(`Job complete. You'll be paid ${money(pay)} on Monday ${nextMondayLabel(nowMs)}. Thank you!`, `งานเสร็จสมบูรณ์ คุณจะได้รับเงิน ${money(pay)} ในวันจันทร์ที่ ${nextMondayLabel(nowMs)} ขอบคุณ!`),
+    both('Job complete 🎉', 'งานเสร็จสมบูรณ์ 🎉'),
+    [paidOn, both('Thank you!', 'ขอบคุณ!')],
+  )
+}
+
+/** The card for where the job is now: confirmed, waiting for the PIN, or in session. */
+export function jobFlex(booking: BookingRec, now: number, noShowAfterMs: number, pay: Pay): LineMessage {
+  if (booking.status === 'in_progress') return sessionCard(booking)
+  if (booking.status === 'en_route' && booking.checkedInAt) return pinCard(booking, now - booking.checkedInAt.getTime() >= noShowAfterMs)
+  return confirmedCard(booking, pay)
 }
 
 export const text = (message: string): LineMessage => ({ type: 'text', text: message })
@@ -188,7 +250,7 @@ export function bankDetailsCard(name: string, link: string): LineMessage {
   const title = both(`Welcome to Tripframe, ${name}!`, `ยินดีต้อนรับสู่ Tripframe คุณ${name}!`)
   const lines = [
     both('Add your Thai bank account to get paid. Takes 1 minute.', 'เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน ใช้เวลา 1 นาที'),
-    both("💰 Paid every Monday for last week's jobs · arrives in 1–2 business days", '💰 จ่ายทุกวันจันทร์สำหรับงานสัปดาห์ก่อน · เงินเข้าใน 1–2 วันทำการ'),
+    both('💰 Paid every Monday · 2 days after each job', '💰 จ่ายทุกวันจันทร์ · หลังงานเสร็จ 2 วัน'),
     both('🔒 Stored encrypted, used only to pay you', '🔒 ข้อมูลถูกเข้ารหัส ใช้เพื่อจ่ายเงินให้คุณเท่านั้น'),
   ]
   return flex(

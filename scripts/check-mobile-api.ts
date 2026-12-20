@@ -6,6 +6,7 @@ import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions
 import { canTransition } from '../src/lib/bookingTransitions.ts'
 import { createPaypalOrder, paypalLocale, paypalPayer } from '../netlify/functions/paypal.ts'
 import { launchRegions, regionById, regionByIdOrName, regionFor } from '../src/lib/regions.ts'
+import { customerBookingUrl } from '../src/lib/bookingLink.ts'
 import { placeOf } from '../src/lib/publicPlace.ts'
 import { route as bookingRoute } from '../netlify/functions/booking.ts'
 import { scheduledStart } from '../src/lib/bookingRequest.ts'
@@ -426,4 +427,12 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse) {
   assert.equal(running.photographerCheckedInAt, '2026-12-20T03:05:00.000Z')
   assert.equal(running.sessionStartedAt, '2026-12-20T03:10:00.000Z')
   assert.equal(running.sessionEndsAt, '2026-12-20T05:10:00.000Z')
+}
+
+// The PayPal return link carries our token as `bt`: PayPal adds its own `token` (the order id) next to it.
+{
+  const url = new URL(customerBookingUrl({ id: 17, customer_token: 'a b/c' }, 'https://site.example/'))
+  assert.equal(url.pathname, '/booking/17')
+  assert.equal(url.searchParams.get('bt'), 'a b/c')
+  assert.equal(url.searchParams.has('token'), false)
 }

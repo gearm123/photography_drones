@@ -103,6 +103,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
   const available = new Map<string, boolean>()
   const reminded: string[] = []
   const sessionReminded: string[] = []
+  const noShowPrompted: string[] = []
   const tokens = new Map<string, { id: string; used: boolean }>([['tok-ada-0123456789abc', { id: '1', used: false }]])
   const unlinkedUsers = new Map<string, string | null>()
   const payoutDone = new Set<string>()
@@ -134,6 +135,11 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
         .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user!, language: 'both' as Lang }))
     },
     async markSessionReminded(id) { sessionReminded.push(id) },
+    async dueNoShowPrompts(now) {
+      return jobsOf().filter((job) => job.status === 'en_route' && job.checkedInAt && !noShowPrompted.includes(job.id) && job.checkedInAt.getTime() + 15 * MIN <= now)
+        .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user!, language: 'both' as Lang }))
+    },
+    async markNoShowPrompted(id) { noShowPrompted.push(id) },
   }
   return { store, available, state, reminded, tokens, unlinkedUsers, payoutDone, payoutTokens }
 }
@@ -231,10 +237,10 @@ const payoutUrl = 'https://example.test/payout-details/?token=payout-token-1-012
   assert.equal(card.type, 'flex')
   assert.ok(card.altText.includes('Welcome to Tripframe, Ada!') && card.altText.includes(payoutUrl), 'plain-text alt text')
   const cardText = JSON.stringify(card)
-  for (const line of ['Welcome to Tripframe, Ada!', 'Add your Thai bank account to get paid. Takes 1 minute.', "💰 Paid every Monday for last week's jobs · arrives in 1–2 business days", '🔒 Stored encrypted, used only to pay you', 'Add bank details']) assert.ok(cardText.includes(line), line)
+  for (const line of ['Welcome to Tripframe, Ada!', 'Add your Thai bank account to get paid. Takes 1 minute.', "💰 Paid every Monday · 2 days after each job", '🔒 Stored encrypted, used only to pay you', 'Add bank details']) assert.ok(cardText.includes(line), line)
   assert.ok(cardText.includes(`"uri":"${payoutUrl}"`) && !THAI.test(cardText), 'English only, one button to the personal link')
   const thai = JSON.stringify(localize([bankDetailsCard('Ada', payoutUrl)], 'th'))
-  for (const line of ['ยินดีต้อนรับสู่ Tripframe คุณAda!', 'เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน ใช้เวลา 1 นาที', '💰 จ่ายทุกวันจันทร์สำหรับงานสัปดาห์ก่อน · เงินเข้าใน 1–2 วันทำการ', '🔒 ข้อมูลถูกเข้ารหัส ใช้เพื่อจ่ายเงินให้คุณเท่านั้น', 'เพิ่มบัญชีธนาคาร']) assert.ok(thai.includes(line), line)
+  for (const line of ['ยินดีต้อนรับสู่ Tripframe คุณAda!', 'เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน ใช้เวลา 1 นาที', '💰 จ่ายทุกวันจันทร์ · หลังงานเสร็จ 2 วัน', '🔒 ข้อมูลถูกเข้ารหัส ใช้เพื่อจ่ายเงินให้คุณเท่านั้น', 'เพิ่มบัญชีธนาคาร']) assert.ok(thai.includes(line), line)
   for (const english of ['Welcome to Tripframe,', 'Add bank details', 'Paid every Monday', 'Stored encrypted', 'Takes 1 minute']) assert.ok(!thai.includes(english), `Thai only: ${english}`)
 }
 assert.deepEqual(lineStore.payoutTokens, ['payout-token-1-0123456789'])
@@ -288,61 +294,67 @@ assert.ok(lastReply().includes('You got it!'))
 assert.equal(w.store.bookings.get('1')!.etaMinutes, 40)
 const assignmentPush = sent.filter((item) => item.kind === 'push')
 assert.equal(assignmentPush.length, 1, 'only the winner is pushed')
-assert.ok(allText(assignmentPush).includes("You'll earn ฿2600 for this job.") && allText(assignmentPush).includes('คุณจะได้รับ ฿2600 สำหรับงานนี้'), 'job confirmed shows the pay')
-assert.ok(allText(assignmentPush).includes('ลูกค้า: Tess · +66 81 234 5678') && allText(assignmentPush).includes('\\ntel:+66812345678\\n') && allText(assignmentPush).includes('\\nhttps://wa.me/66812345678\\n'), 'job confirmed has the customer contact links')
-assert.ok(allText(assignmentPush).includes("Message or call the customer when you're on the way.") && allText(assignmentPush).includes('กรุณาส่งข้อความหรือโทรหาลูกค้าเมื่อคุณกำลังเดินทาง'))
-assert.ok(allText(assignmentPush).includes("When you meet, ask for the customer's 4-digit PIN and enter it here.") && allText(assignmentPush).includes('เมื่อพบลูกค้า กรุณาขอรหัส PIN 4 หลักแล้วกรอกที่นี่'))
-assert.ok(allText(assignmentPush).includes('"uri":"tel:+66812345678"'), 'the job card has a Call button')
-assert.ok(allText(assignmentPush).includes('wa.me/66812345678') && allText(assignmentPush).includes('google.com/maps') && allText(assignmentPush).includes('By the pier') && allText(assignmentPush).includes('Tess'))
+{
+  const t = allText(assignmentPush)
+  assert.ok(t.includes('Job confirmed ✅') && t.includes('ยืนยันงานแล้ว ✅'))
+  assert.ok(t.includes('Tess · ') && t.includes('฿2600') && t.includes('📍'))
+  assert.ok(t.includes('"uri":"tel:+66812345678"') && t.includes('wa.me/66812345678') && t.includes('google.com/maps'))
+  assert.ok(t.includes('a=arrived&b=1') && t.includes("I've arrived") && t.includes('ฉันถึงแล้ว'))
+  assert.equal(t.includes('a=enroute') || t.includes('a=here'), false, 'no on-my-way or location check-in')
+  assert.ok(assignmentPush[0]!.messages.every((m: any) => typeof m.altText === 'string' && m.altText.length > 0), 'alt text')
+}
 assert.equal(allText(assignmentPush).includes('7391'), false)
 assert.equal(allText(assignmentPush).includes('Traveler'), false)
 await send(ctx, [tap('UBO', 'a=accept&o=2&e=20')])
 assert.ok(lastReply().includes('Job already taken') && lastReply().includes('งานนี้มีคนรับไปแล้ว'))
 assert.deepEqual(w.log.captured, [], 'nothing is captured at accept')
 
-// On my way, I'm here, location.
-await send(ctx, [tap('UADA', 'a=enroute&b=1')])
+// A PIN typed before "I've arrived" just shows the confirmed card again.
+await send(ctx, [saysText('UADA', '7391')])
+assert.ok(lastReply().includes('a=arrived&b=1'))
+assert.equal(w.store.bookings.get('1')!.status, 'assigned')
+assert.deepEqual(w.log.captured, [])
+// "I've arrived" records the check-in time (no location) and shows the PIN card.
+await send(ctx, [tap('UADA', 'a=arrived&b=1')])
 assert.equal(w.store.bookings.get('1')!.status, 'en_route')
-assert.ok(lastReply().includes("I'm here"))
-await send(ctx, [tap('UADA', 'a=here&b=1')])
-assert.ok(lastReply().includes('"type":"location"'))
-await send(ctx, [at('UADA', 9.5535, 100.03)])
-assert.ok(lastReply().includes('not at the meeting point'))
-assert.equal(w.store.bookings.get('1')!.checkedInAt, null)
-await send(ctx, [at('UADA', 9.5508, 100.03)])
-assert.ok(lastReply().includes('Checked in!'))
 assert.notEqual(w.store.bookings.get('1')!.checkedInAt, null)
-
-// "Customer didn't show" only appears 15 minutes after the check-in.
-const cardNow = () => JSON.stringify(jobFlex(w.store.bookings.get('1')!, clock, 15 * MIN))
+assert.ok(lastReply().includes('Ask for the PIN 🔢') && lastReply().includes('ขอรหัส PIN 🔢') && lastReply().includes('The session starts when the PIN is correct.'))
+assert.equal(lastReply().includes('"type":"location"'), false)
+// "Customer didn't come" only appears 15 minutes after arriving.
+const cardNow = () => JSON.stringify(jobFlex(w.store.bookings.get('1')!, clock, 15 * MIN, { amount: 2600, currency: 'THB' }))
 assert.equal(cardNow().includes('a=noshow'), false)
 clock += 14 * MIN
 await send(ctx, [tap('UADA', 'a=noshow&b=1')])
 assert.ok(lastReply().includes('wait 15 minutes'))
+assert.equal(await sendReminders(lineStore.store, lineApi, clock), 0)
 clock += MIN
-assert.ok(cardNow().includes('a=noshow&b=1') && cardNow().includes('a=pin&b=1'))
+assert.ok(cardNow().includes('a=noshow&b=1'))
+{
+  sent.length = 0
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock), 1)
+  const prompt = sent.filter((item) => item.kind === 'push')
+  assert.equal(prompt.length, 1)
+  assert.equal(prompt[0]!.to, 'UADA')
+  assert.ok(allText(prompt).includes('a=noshow&b=1') && allText(prompt).includes("Customer didn't come") && allText(prompt).includes('ลูกค้าไม่มา'))
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock), 0, 'only once')
+}
 
-// PIN: wrong, then right; the charge happens here.
-await send(ctx, [tap('UADA', 'a=pin&b=1')])
-assert.equal(lineStore.state.get('UADA'), 'pin:1')
+// PIN typed in the chat: wrong, then right; the charge happens here.
 await send(ctx, [saysText('UADA', '0000')])
-assert.ok(lastReply().includes('Wrong PIN. 4 attempts left'))
+assert.ok(lastReply().includes("That PIN isn't right — please check with the customer. 4 tries left.") && lastReply().includes('เหลืออีก 4 ครั้ง'))
 assert.deepEqual(w.log.captured, [])
-await send(ctx, [tap('UADA', 'a=pin&b=1')])
 await send(ctx, [saysText('UADA', '7391')])
-assert.ok(lastReply().includes('Payment confirmed — enjoy the shoot!'))
 {
   // The session starts at the PIN and runs for the booked hours (2).
   const started = w.store.bookings.get('1')!.sessionStartedAt!
   assert.equal(started.getTime(), clock)
-  const from = clockTime(started)
-  const until = clockTime(sessionEnd(started, 2))
-  assert.ok(lastReply().includes(`Session started at ${from}, ends at ${until}.`) && lastReply().includes(`เริ่มถ่ายภาพเวลา ${from} สิ้นสุดเวลา ${until}`))
+  const range = `${clockTime(started)} – ${clockTime(sessionEnd(started, 2))}`
+  assert.ok(lastReply().includes('Session started 📸') && lastReply().includes('เริ่มถ่ายภาพแล้ว 📸') && lastReply().includes(range) && lastReply().includes('a=finish&b=1'))
 }
 assert.deepEqual(w.log.captured, [undefined])
 assert.equal(w.store.bookings.get('1')!.status, 'in_progress')
 await send(ctx, [tap('UADA', 'a=menu&m=jobs')])
-assert.ok(lastReply().includes('a=done&b=1'))
+assert.ok(lastReply().includes('a=finish&b=1'))
 // One reminder, 10 minutes before the end of the session; nothing earlier.
 {
   const before = sent.length
@@ -358,14 +370,21 @@ assert.ok(lastReply().includes('a=done&b=1'))
 }
 await send(ctx, [tap('UBO', 'a=done&b=1')])
 assert.ok(lastReply().includes('not active for you'), 'only the assigned photographer')
+await send(ctx, [tap('UADA', 'a=finish&b=1')])
+assert.ok(lastReply().includes('Finish now?') && lastReply().includes('เสร็จสิ้นตอนนี้?') && lastReply().includes('a=done&b=1') && lastReply().includes('a=notyet&b=1'))
+await send(ctx, [tap('UADA', 'a=notyet&b=1')])
+assert.equal(w.store.bookings.get('1')!.status, 'in_progress')
+assert.ok(lastReply().includes('a=finish&b=1'), 'back to the session card')
 await send(ctx, [tap('UADA', 'a=done&b=1')])
+assert.ok(lastReply().includes('Job complete 🎉') && lastReply().includes('งานเสร็จสมบูรณ์ 🎉') && lastReply().includes('Thank you!'))
 assert.equal(w.store.bookings.get('1')!.status, 'completed')
-// Completed on a Sunday (Thailand): paid the next day, Monday 21 Dec.
-assert.ok(lastReply().includes("You'll be paid ฿2600 on Monday 21 Dec.") && lastReply().includes('คุณจะได้รับเงิน ฿2600 ในวันจันทร์ที่ 21 Dec'))
-assert.equal(nextMondayLabel(Date.UTC(2026, 11, 21, 3)), '28 Dec', 'a Monday job is paid the Monday after')
-assert.equal(nextMondayLabel(Date.UTC(2026, 11, 24, 3)), '28 Dec')
-assert.equal(nextMondayLabel(Date.UTC(2026, 11, 26, 18)), '28 Dec', 'Saturday 18:00 UTC is already Sunday in Thailand')
-assert.equal(nextMondayLabel(Date.UTC(2026, 11, 27, 18)), '4 Jan', 'Sunday 18:00 UTC is already Monday in Thailand')
+// Completed on a Sunday: 48 hours later is Tuesday, so the first Monday after is 28 Dec.
+assert.ok(lastReply().includes("You'll be paid ฿2600 on Monday 28 Dec.") && lastReply().includes('คุณจะได้รับเงิน ฿2600 ในวันจันทร์ที่ 28 Dec'))
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 21, 3)), '28 Dec', 'Monday job: 48 hours later is Wednesday')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 25, 3)), '28 Dec', 'Friday job: 48 hours later is Sunday')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 25, 17)), '28 Dec', 'Saturday 00:00 in Thailand: the window closes exactly as Monday starts')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 25, 17) + 1000), '4 Jan', 'a second later the window is still open on Monday 00:00')
+assert.equal(nextMondayLabel(Date.UTC(2026, 11, 26, 18)), '4 Jan')
 assert.equal(nextMondayLabel(Date.UTC(2026, 11, 30, 3)), '4 Jan')
 
 // Customer no-show over LINE.
@@ -375,11 +394,20 @@ assert.equal(nextMondayLabel(Date.UTC(2026, 11, 30, 3)), '4 Jan')
   const ctx2: BotContext = { ...ctx, store: store2.store, deps: { ...w2.deps, messenger: lineMessenger(w2.deps.messenger, lineApi, store2.store, () => clock) } }
   await dispatchStart(ctx2.deps, '2')
   await send(ctx2, [tap('UADA', 'a=accept&o=1&e=20')])
-  await send(ctx2, [tap('UADA', 'a=enroute&b=2')])
-  await send(ctx2, [at('UADA', 9.55, 100.03)])
+  await send(ctx2, [tap('UADA', 'a=arrived&b=2')])
   clock += 16 * MIN
   await send(ctx2, [tap('UADA', 'a=noshow&b=2')])
-  assert.ok(lastReply().includes('no-show'))
+  assert.ok(lastReply().includes('"type":"location"'), 'asks for a location')
+  await send(ctx2, [at('UADA', 9.5535, 100.03)])
+  assert.ok(lastReply().includes('Support will review'))
+  assert.equal(w2.store.bookings.get('2')!.status, 'en_route', 'far away: not recorded')
+  assert.equal(w2.log.admin.length, 1, 'flagged for admin review')
+  assert.deepEqual(w2.log.captured, [])
+  await send(ctx2, [at('UADA', 9.5508, 100.03)])
+  assert.ok(lastReply().includes('No location is needed'), 'the location request is one-shot')
+  await send(ctx2, [tap('UADA', 'a=noshow&b=2')])
+  await send(ctx2, [at('UADA', 9.55, 100.03)])
+  assert.ok(lastReply().includes('customer no-show'))
   assert.equal(w2.store.bookings.get('2')!.status, 'completed_no_show')
   assert.deepEqual(w2.log.captured, [1500])
 }
