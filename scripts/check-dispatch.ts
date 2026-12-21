@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { inBookingView, inReadinessView, isTestAccount } from '../src/lib/adminViews.ts'
 import { dispatchAction } from '../netlify/functions/adminDispatchApi.ts'
 import {
   acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, photographerArrived, photographerAtLocation,
@@ -388,4 +389,10 @@ assert.deepEqual([w.store.bookings.get('1')!.status, w.store.bookings.get('1')!.
 assert.equal((await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)).status, 409, 'a second accept reports an error')
 
 assert.equal(dispatchConfig.checkInRadiusMeters, 300)
+assert.ok(inBookingView('active', 'en_route') && !inBookingView('active', 'completed') && inBookingView('refund', 'refund_requested'))
+assert.ok(inBookingView('cancelled', 'no_match') && inBookingView('cancelled', 'cancelled') && inBookingView('all', 'expired') && !inBookingView('cancelled', 'completed'))
+assert.ok(isTestAccount('Ann (TEST)') && !isTestAccount('Ann'))
+const ok = { lineLinked: true, payoutComplete: true, available: true }
+assert.ok(inReadinessView('ready', ok) && !inReadinessView('ready', { ...ok, payoutComplete: false }) && inReadinessView('needs_bank', { ...ok, payoutComplete: false }))
+assert.ok(inReadinessView('not_on_line', { ...ok, lineLinked: false }) && inReadinessView('unavailable', { ...ok, available: false }) && !inReadinessView('ready', undefined))
 console.log('dispatch engine checks passed')

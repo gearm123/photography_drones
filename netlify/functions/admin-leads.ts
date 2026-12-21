@@ -59,15 +59,23 @@ export default async function handler(req: Request): Promise<Response> {
         utm_source,
         utm_campaign,
         phone_normalized,
-        rating
+        rating,
+        source,
+        sample_photos
       FROM photographer_leads
       ORDER BY created_at DESC
       LIMIT 500
+    `
+    // New applications made in LINE per day (Thailand dates), for measuring ads.
+    const perDay = await db.sql<LeadRow>`
+      SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS day, count(*) AS n FROM photographer_leads
+      WHERE source = 'line' AND created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1 DESC
     `
     const mapped = (Array.isArray(photographers) ? photographers : []).map(mapPhotographer)
     return json(200, {
       travelers: (Array.isArray(travelers) ? travelers : []).map(mapTraveler),
       photographers: mapped,
+      lineApplicationsPerDay: (Array.isArray(perDay) ? perDay : []).map((row) => ({ date: text(row.day).slice(0, 10), count: Number(row.n) })),
     })
   } catch (error) {
     return saveFailed('admin leads', error)

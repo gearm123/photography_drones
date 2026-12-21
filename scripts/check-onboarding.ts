@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import type { QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
 import type { LineApi, LineMessage } from '../netlify/functions/line.ts'
-import { autoLink, linkLineUser, suggestMatch } from '../netlify/functions/lineOnboarding.ts'
-import { createOnboardingToken, onboardingPhone, payoutFormApi } from '../netlify/functions/payoutOnboarding.ts'
+import { autoLink, createApplication, linkLineUser, notifyApplicant, phoneKnown, suggestMatch } from '../netlify/functions/lineOnboarding.ts'
+import { uploadSamplePhoto, type PhotoStore } from '../netlify/functions/applicationPhotos.ts'
+import { checkApplication, createOnboardingToken, onboardingPhone, payoutFormApi } from '../netlify/functions/payoutOnboarding.ts'
 import { assignLineUser, confirmLineUser, listOnboarding, listUnlinkedLineUsers, sendOnboarding, sendPhotographerOnboarding } from '../netlify/functions/adminDispatchApi.ts'
 import { decryptText } from '../netlify/functions/payoutCrypto.ts'
 
@@ -21,6 +22,14 @@ const photographers: { id: string; name: string; phone: string; normalized: stri
   { id: '6', name: 'Ed Abroad', phone: '+972521234567', normalized: '+972521234567', status: 'approved', location: 'Tel Aviv' },
   { id: '7', name: 'Eve Offline', phone: '0855555555', normalized: '+66855555555', status: 'approved', location: 'Phuket' },
 ]
+const applications: { id: string; values: unknown[] }[] = []
+const samplePhotos = new Map<string, number>()
+const blobs = new Map<string, { bytes: ArrayBuffer; type: string }>()
+const photoStore: PhotoStore = {
+  async put(key, bytes, type) { blobs.set(key, { bytes, type }) },
+  async get(key) { return blobs.get(key) ?? null },
+  async delete(key) { blobs.delete(key) },
+}
 const availableIds = new Set<string>()
 const track = new Map<string, { sentAt?: boolean; ok?: boolean; opened?: boolean; submitted?: boolean }>()
 const userTrack = new Map<string, { sentOk?: boolean; opened?: boolean }>()
@@ -82,12 +91,21 @@ const db: QueryDatabase = {
       return p ? [{ name: p.name, channel: channels.get(p.id) ?? null, language: languages.get(p.id) ?? null }] : []
     }
     if (t.includes('FROM photographer_leads l LEFT JOIN photographer_availability')) {
-      return photographers.filter((p) => p.status === 'approved' && !channels.has(p.id)).map((p) => ({ id: p.id, name: p.name, phone: p.phone, phone_normalized: p.normalized }))
+      return photographers.filter((p) => ['approved', 'pending'].includes(p.status) && !channels.has(p.id)).map((p) => ({ id: p.id, name: p.name, phone: p.phone, phone_normalized: p.normalized }))
     }
-    if (t.includes('SELECT id, name FROM photographer_leads WHERE id')) {
-      const p = photographers.find((x) => x.id === String(v[0]) && x.status === 'approved')
-      return p ? [{ id: p.id, name: p.name }] : []
+    if (t.includes('SELECT id, name, status FROM photographer_leads WHERE id')) {
+      const p = photographers.find((x) => x.id === String(v[0]) && ['approved', 'pending'].includes(x.status))
+      return p ? [{ id: p.id, name: p.name, status: p.status }] : []
     }
+    if (t.includes('SELECT 1 FROM photographer_leads WHERE phone_normalized')) return photographers.some((p) => p.normalized === v[0] || p.phone === v[1]) ? [{}] : []
+    if (t.includes('INSERT INTO photographer_leads')) {
+      const id = String(photographers.length + 1)
+      applications.push({ id, values: v })
+      photographers.push({ id, name: String(v[0]), phone: String(v[1]), normalized: String(v[2]), status: 'pending', location: String(v[3]) })
+      return [{ id }]
+    }
+    if (t.includes('UPDATE photographer_leads SET sample_photos')) { samplePhotos.set(String(v[1]), Number(v[0])); return [] }
+    if (t.includes('SELECT channel, language FROM photographer_availability WHERE photographer_id')) return channels.has(String(v[0])) ? [{ channel: channels.get(String(v[0])), language: languages.get(String(v[0])) ?? null }] : []
     if (t.includes('SELECT 1 FROM photographer_availability WHERE channel')) return [...channels.values()].includes(String(v[0])) ? [{}] : []
     if (t.includes('SELECT 1 FROM photographer_availability WHERE photographer_id')) return channels.has(String(v[0])) ? [{}] : []
     if (t.includes('INSERT INTO photographer_availability (photographer_id, channel')) { channels.set(String(v[0]), String(v[1])); return [] }
@@ -108,7 +126,7 @@ const newFriend = (id: string, language: 'en' | 'th' | null) => unlinked.set(id,
 const form = (token: string, extra: Row = {}) =>
   payoutFormApi(
     new Request('http://x/api/payout-form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, fullName: 'Ada Lens', countryCode: '+66', phone: '081 111 1111', bankName: 'Kasikornbank (KBank)', accountNumber: '123-4-56789-0', promptPay: '', ...extra }) }),
-    { db, line, autoLink: (user, phone) => autoLink(db, line, user, phone) },
+    { db, line, autoLink: (user, phone) => autoLink(db, line, user, phone), phoneKnown: (phone) => phoneKnown(db, phone), apply: (user, phone, name, application, t) => createApplication(db, line, photoStore, t, user, phone, name, application).then(() => undefined) },
   )
 
 // ---- Phone and matching ----
@@ -160,19 +178,20 @@ assert.ok(last().includes("You're all set! How jobs work") && !THAI.test(last())
 assert.equal(last().includes("We're checking"), false)
 assert.equal((await form(token)).status, 410, 'the link works once')
 
-// ---- No match: saved for the admin, waiting message only ----
+// ---- A phone that is known but cannot be linked on its own (two photographers share it): saved for the admin, waiting message only ----
 newFriend('UNONE', 'th')
 const t2 = await createOnboardingToken(db, 'UNONE')
 pushed.length = 0
-const noMatch = await form(t2, { fullName: 'Zed Zed', phone: '0899999999' })
+const noMatch = await form(t2, { fullName: 'Zed Zed', phone: '0833333333' })
 assert.deepEqual(await noMatch.json(), { ok: true, onboarding: true })
 assert.equal(channels.has('UNONE'), false)
-assert.ok(unlinked.has('UNONE') && unlinked.get('UNONE')!.entered_name === 'Zed Zed' && unlinked.get('UNONE')!.entered_phone === '+66899999999')
+assert.ok(unlinked.has('UNONE') && unlinked.get('UNONE')!.entered_name === 'Zed Zed' && unlinked.get('UNONE')!.entered_phone === '+66833333333')
 assert.equal(pushed.length, 1)
 assert.ok(last().includes('ขอบคุณครับ คุณZed! เรากำลังตรวจสอบบัญชีของคุณ คุณจะได้รับข้อความที่นี่ทันทีเมื่อเริ่มรับงานได้') && !last().includes("You're all set"))
 
 // ---- Several match, or the photographer is not approved or already linked: no automatic link ----
-for (const [user, phone] of [['USEV', '0833333333'], ['UPEND', '0844444444'], ['UTAKEN', '0811111111']] as const) {
+newFriend('UPEND', 'th')
+for (const [user, phone] of [['USEV', '0833333333'], ['UTAKEN', '0811111111']] as const) {
   newFriend(user, 'en')
   const t = await createOnboardingToken(db, user)
   pushed.length = 0
@@ -195,7 +214,7 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.equal(byId.UNONE!.suggestion, null)
   assert.equal(byId.USEV!.suggestion, null, 'several matches: manual')
   assert.equal(byId.UTAKEN!.suggestion, null, 'Ada is linked now')
-  assert.deepEqual(list.photographers.map((p) => p.id), ['2', '3', '4', '6', '7'])
+  assert.deepEqual(list.photographers.map((p) => p.id), ['2', '3', '4', '5', '6', '7'], 'approved photographers and pending applicants without LINE')
 
   // A phone that matches one photographer after the fact: Confirm links and moves the details.
   unlinked.get('UNONE')!.entered_phone = '+66822222222'
@@ -227,6 +246,63 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.ok(last().includes('เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน') && payoutTokens.length === 1)
   assert.equal((await assignLineUser(post({ userId: 'UTAKEN', photographerId: '4' }), db)).status, 409, 'photographer already linked')
   assert.equal((await linkLineUser(db, line, 'UGONE', '1')).ok, false)
+}
+
+// ---- A pending website applicant who adds the bot: linked to their application, told we are checking ----
+{
+  newFriend('UWEB', 'th')
+  const t = await createOnboardingToken(db, 'UWEB')
+  pushed.length = 0
+  const answer = await form(t, { fullName: 'Di Pending', phone: '0844444444' })
+  assert.deepEqual(await answer.json(), { ok: true, onboarding: true, linked: true })
+  assert.equal(channels.get('5'), 'UWEB')
+  assert.ok(last().includes('ขอบคุณครับ! เราได้รับใบสมัครของคุณแล้ว') && !last().includes('พร้อมแล้ว'), 'waiting message, not the onboarding card')
+  assert.equal(methods.get('5'), 'bank', 'bank details wait on the application')
+  pushed.length = 0
+  await notifyApplicant(db, line, '5', 'approve')
+  assert.ok(last().includes('พร้อมแล้ว! วิธีการรับงาน'), 'approval sends "You\'re all set"')
+}
+
+// ---- A new application made in the form: nobody has this phone ----
+{
+  assert.deepEqual(checkApplication({ island: 'Koh Tao', services: ['phone', 'drone'], years: '3', portfolio: '@sam_shots' }), { ok: true, value: { island: 'Koh Tao', specialties: ['mobile', 'drone'], years: 3, experience: '3 years', portfolioUrls: ['https://instagram.com/sam_shots'] } })
+  assert.equal(checkApplication({ island: 'Phuket', services: ['phone'], years: 1 }).ok, false, 'three islands only')
+  assert.equal(checkApplication({ island: 'Koh Tao', services: [], years: 1 }).ok, false)
+  assert.equal(checkApplication({ island: 'Koh Tao', services: ['camera'], years: 'x' }).ok, false)
+  assert.equal(checkApplication({ island: 'Koh Tao', services: ['camera'], years: 0, portfolio: 'not a link!' }).ok, false)
+  const keep = checkApplication({ island: 'Koh Tao', services: ['camera'], years: 0, portfolio: 'https://example.com/me' })
+  assert.deepEqual(keep.ok && [keep.value.experience, keep.value.portfolioUrls], ['Less than 1 year', ['https://example.com/me']])
+
+  newFriend('UAPP', 'th')
+  const t = await createOnboardingToken(db, 'UAPP')
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])
+  const upload = (n: number, body: BodyInit) => uploadSamplePhoto(new Request(`http://x/api/payout-form/photo?token=${t}&n=${n}`, { method: 'POST', body }), db, photoStore)
+  assert.equal((await upload(0, jpeg)).status, 200)
+  assert.equal((await upload(1, jpeg)).status, 200)
+  assert.equal((await upload(2, new Uint8Array([1, 2, 3, 4]))).status, 415, 'only photos')
+  assert.equal((await upload(3, jpeg)).status, 400)
+  const fields = { fullName: 'Sam Shots', phone: '087 777 7777', island: 'Koh Tao', services: ['phone', 'drone'], years: 3, portfolio: '@sam_shots' }
+  assert.equal((await form(t, { ...fields, island: '' })).status, 400, 'an application needs its fields')
+  assert.equal(tokens.get(t)!.used, false, 'a rejected form keeps the link')
+  pushed.length = 0
+  const answer = await form(t, fields)
+  assert.deepEqual(await answer.json(), { ok: true, onboarding: true, application: true })
+  const made = photographers.find((p) => p.name === 'Sam Shots')!
+  assert.equal(made.status, 'pending')
+  const row = applications.at(-1)!
+  assert.deepEqual(row.values.slice(0, 4), ['Sam Shots', '+66877777777', '+66877777777', 'Koh Tao'])
+  assert.deepEqual([row.values[5], row.values[6], row.values[7], row.values[8]], ['3 years', ['mobile', 'drone'], 'multiple', 'https://instagram.com/sam_shots'])
+  assert.equal(channels.get(made.id), 'UAPP', 'linked to the new application')
+  assert.equal(methods.get(made.id), 'bank')
+  assert.equal(unlinked.has('UAPP'), false)
+  assert.equal(samplePhotos.get(made.id), 2)
+  assert.ok(blobs.has(`lead/${made.id}/0`) && blobs.has(`lead/${made.id}/1`) && !blobs.has(`pending/${t}/0`), 'the photos moved to the application')
+  assert.equal(pushed.length, 1)
+  assert.ok(last().includes('ขอบคุณครับ! เราได้รับใบสมัครของคุณแล้ว จะแจ้งผลทาง LINE นี้ภายใน 1–2 วันครับ'))
+  pushed.length = 0
+  await notifyApplicant(db, line, made.id, 'reject')
+  assert.ok(last().includes('ขอบคุณที่สมัครเป็นช่างภาพกับ Tripframe ครับ') && pushed.at(-1)!.to === 'UAPP')
+  assert.equal(await phoneKnown(db, '+66877777777'), true, 'a second form with this phone is not a new application')
 }
 
 // ---- Tracking of the messages ----

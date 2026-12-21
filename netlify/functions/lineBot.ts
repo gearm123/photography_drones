@@ -35,6 +35,8 @@ export type LineStore = {
   setUnlinkedLanguage(userId: string, language: 'en' | 'th'): Promise<void>
   /** The onboarding or bank-details message went out to this photographer or unlinked LINE user. */
   markOnboardingSent(target: { photographerId: string } | { userId: string }, ok: boolean): Promise<void>
+  /** The status of the application this LINE user made through the form, when it is still pending or was rejected. */
+  applicationOf(userId: string): Promise<'pending' | 'rejected' | null>
   /** A new single-use form link token (7 days) for the onboarding form of this LINE user. */
   createOnboardingToken(userId: string): Promise<string>
   /** Links the LINE user to the photographer and drops them from the unlinked list. */
@@ -219,6 +221,10 @@ export async function welcomeMessages(store: Pick<LineStore, 'createOnboardingTo
 
 /** Anyone who is not linked and has no valid link token: keep them for the admin, send the welcome card (Thai by default) with their form link. */
 async function unlinked(ctx: BotContext, userId: string): Promise<LineMessage[]> {
+  // Someone who applied through the form: wait for the decision, never start the onboarding again.
+  const application = await ctx.store.applicationOf(userId)
+  if (application === 'pending') return [text(both("Thanks! We've received your application and will reply here within 1–2 days.", 'ขอบคุณครับ! เราได้รับใบสมัครของคุณแล้ว จะแจ้งผลทาง LINE นี้ภายใน 1–2 วันครับ'))]
+  if (application === 'rejected') return []
   const name = await ctx.line.profile?.(userId).catch(() => null)
   await ctx.store.rememberUnlinked(userId, name ?? null)
   const info = await ctx.store.unlinkedInfo(userId)

@@ -10,7 +10,7 @@ export const actionIsDispatchSimulation = (action: unknown): boolean => typeof a
 export const dispatchGroups = [
   { label: 'Searching', statuses: ['searching'] },
   { label: 'Assigned', statuses: ['assigned'] },
-  { label: 'En route', statuses: ['en_route'] },
+  { label: 'En route / arrived', statuses: ['en_route'] },
   { label: 'In progress', statuses: ['in_progress'] },
   { label: 'Completed', statuses: ['completed', 'completed_no_show'] },
   { label: 'No match', statuses: ['no_match'] },

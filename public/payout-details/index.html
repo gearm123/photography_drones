@@ -19,6 +19,8 @@
       button { width: 100%; min-height: 3rem; margin-top: 1.5rem; border: 0; border-radius: 999px; background: #14564f; color: #fffcf8; font: 500 1rem "Segoe UI", system-ui, sans-serif; cursor: pointer; }
       button:disabled { opacity: 0.6; }
       .phone { display: flex; gap: 0.5rem; } .phone input:first-child { width: 5rem; flex: none; }
+      fieldset { border: 1px solid #ddd4c6; border-radius: 1rem; margin: 1.25rem 0 0; padding: 0.5rem 1rem 1rem; } legend { font-weight: 600; padding: 0 0.4rem; }
+      .checks { margin-top: 1rem; font-weight: 500; } .check { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.4rem; font-weight: 400; } .check input { width: auto; min-height: 0; margin: 0; }
       .weekly { margin-top: 1.25rem; padding: 0.75rem 1rem; border-radius: 0.9rem; background: #eef4f1; font-size: 0.95rem; }
       .error { color: #9c3d24; }
       [hidden] { display: none !important; }
@@ -38,6 +40,21 @@
             <span class="phone"><input id="countryCode" inputmode="tel" value="+66" maxlength="5" aria-label="Country code · รหัสประเทศ" /><input id="phone" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="812345678" /></span>
           </label>
         </div>
+        <fieldset id="apply" hidden>
+          <legend>ใบสมัครช่างภาพ · Photographer application</legend>
+          <small>ถ้าคุณสมัครผ่านเว็บไซต์แล้ว ข้ามส่วนนี้ได้ · If you already applied on our website, you can skip this part</small>
+          <label>เกาะที่ทำงาน · Island
+            <select id="island"><option value="">เลือกเกาะ · Choose</option><option>Koh Samui</option><option>Koh Phangan</option><option>Koh Tao</option></select>
+          </label>
+          <div class="checks">บริการ · Services
+            <label class="check"><input type="checkbox" name="service" value="phone" /> โทรศัพท์ · Phone</label>
+            <label class="check"><input type="checkbox" name="service" value="camera" /> กล้อง · Camera</label>
+            <label class="check"><input type="checkbox" name="service" value="drone" /> โดรน · Drone</label>
+          </div>
+          <label>ประสบการณ์ (ปี) · Years of experience<input id="years" inputmode="numeric" maxlength="2" /></label>
+          <label>ลิงก์ผลงานหรือ Instagram (ไม่บังคับ) · Portfolio link or Instagram (optional)<input id="portfolio" maxlength="300" placeholder="@yourname" /></label>
+          <label>รูปตัวอย่าง สูงสุด 3 รูป (ไม่บังคับ) · Up to 3 sample photos (optional)<input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+        </fieldset>
         <label id="holder">Account holder name · ชื่อเจ้าของบัญชี<input id="accountName" autocomplete="name" maxlength="80" required /></label>
         <label>Thai bank · ธนาคารไทย<select id="bankName" required></select></label>
         <label>Bank account number · เลขที่บัญชีธนาคาร
@@ -71,6 +88,7 @@
         onboarding = Boolean(data.onboarding)
         $('hello').textContent = onboarding ? 'Welcome to Tripframe! / ยินดีต้อนรับสู่ Tripframe!' : 'Hi ' + data.name + ' / สวัสดี ' + data.name
         $('friend').hidden = !onboarding
+        $('apply').hidden = !onboarding
         $('holder').hidden = onboarding
         $('accountName').required = !onboarding
         $('fullName').required = onboarding
@@ -79,19 +97,36 @@
         message.hidden = true
         form.hidden = false
       }
+      async function shrink(file) {
+        const bitmap = await createImageBitmap(file)
+        const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(bitmap.width * scale)
+        canvas.height = Math.round(bitmap.height * scale)
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+        return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8))
+      }
       form.addEventListener('submit', async (event) => {
         event.preventDefault()
         $('error').hidden = true
         $('save').disabled = true
+        // Sample photos first (optional): shrunk in the browser, kept until the form is sent.
+        if (onboarding) {
+          const files = Array.from($('photos').files || []).slice(0, 3)
+          for (let n = 0; n < files.length; n += 1) {
+            const blob = await shrink(files[n]).catch(() => null)
+            if (blob) await fetch('/api/payout-form/photo?token=' + encodeURIComponent(token) + '&n=' + n, { method: 'POST', body: blob }).catch(() => null)
+          }
+        }
         const response = await fetch('/api/payout-form', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, accountName: $('accountName').value, fullName: $('fullName').value, countryCode: $('countryCode').value, phone: $('phone').value, bankName: $('bankName').value, accountNumber: $('accountNumber').value, promptPay: $('promptPay').value }),
+          body: JSON.stringify({ token, accountName: $('accountName').value, fullName: $('fullName').value, countryCode: $('countryCode').value, phone: $('phone').value, island: $('island').value, years: $('years').value, portfolio: $('portfolio').value, services: Array.from(document.querySelectorAll('input[name=service]:checked')).map((box) => box.value), bankName: $('bankName').value, accountNumber: $('accountNumber').value, promptPay: $('promptPay').value }),
         }).catch(() => null)
         const data = response ? await response.json().catch(() => null) : null
         if (response && response.ok) {
           form.hidden = true
-          show(onboarding ? 'Thanks! We are checking your account — you will get a message in LINE. / ขอบคุณ! เรากำลังตรวจสอบบัญชีของคุณ คุณจะได้รับข้อความใน LINE' : 'Saved. You are all set — check LINE. / บันทึกแล้ว เรียบร้อย ดูข้อความใน LINE ได้เลย')
+          show(onboarding ? 'ขอบคุณครับ! ดูข้อความใน LINE ได้เลย · Thanks! Check LINE for our message.' : 'Saved. You are all set — check LINE. / บันทึกแล้ว เรียบร้อย ดูข้อความใน LINE ได้เลย')
           return
         }
         $('error').textContent = (data && data.error) || 'Could not save. Please try again. / บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง'

@@ -108,6 +108,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
   const unlinkedSubmitted = new Set<string>()
   const onboardingTokens: string[] = []
   const onboardingSent: string[] = []
+  const applications = new Map<string, 'pending' | 'rejected'>()
   const tokens = new Map<string, { id: string; used: boolean }>([['tok-ada-0123456789abc', { id: '1', used: false }]])
   const unlinkedUsers = new Map<string, string | null>()
   const payoutDone = new Set<string>()
@@ -122,6 +123,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     async link(id, user) { people.find((p) => p.id === id)!.user = user; unlinkedUsers.delete(user); unlinkedLanguage.delete(user) },
     async unlinkedInfo(user) { return { language: unlinkedLanguage.get(user) ?? null, submitted: unlinkedSubmitted.has(user) } },
     async setUnlinkedLanguage(user, language) { unlinkedLanguage.set(user, language) },
+    async applicationOf(user) { return applications.get(user) ?? null },
     async markOnboardingSent(target, ok) { onboardingSent.push(`${'userId' in target ? target.userId : `p${target.photographerId}`}:${ok}`) },
     async createOnboardingToken(user) { const t = `onb-token-${user}-${onboardingTokens.length + 1}-0123456789`; onboardingTokens.push(t); return t },
     async rememberUnlinked(user, name) { unlinkedUsers.set(user, name) },
@@ -149,7 +151,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     },
     async markNoShowPrompted(id) { noShowPrompted.push(id) },
   }
-  return { store, available, state, reminded, tokens, unlinkedUsers, unlinkedLanguage, unlinkedSubmitted, onboardingTokens, onboardingSent, payoutDone, payoutTokens }
+  return { store, available, state, reminded, tokens, unlinkedUsers, unlinkedLanguage, unlinkedSubmitted, onboardingTokens, onboardingSent, applications, payoutDone, payoutTokens }
 }
 
 const sign = (body: string) => createHmac('sha256', SECRET).update(body).digest('base64')
@@ -254,6 +256,16 @@ lineStore.unlinkedSubmitted.add('UADA')
 await send(ctx, [saysText('UADA', 'hi')])
 assert.ok(lastReply().includes('เรากำลังตรวจสอบบัญชีของคุณ'), 'after the form: only the waiting message')
 lineStore.unlinkedSubmitted.delete('UADA')
+// Someone who already applied in the form: told we are checking (or nothing when rejected), never onboarded again.
+lineStore.applications.set('UAPPL', 'pending')
+await send(ctx, [saysText('UAPPL', 'hello')])
+assert.ok(lastReply().includes('เราได้รับใบสมัครของคุณแล้ว') && !lineStore.unlinkedUsers.has('UAPPL'))
+lineStore.applications.set('UAPPL', 'rejected')
+{
+  const before = sent.length
+  await send(ctx, [saysText('UAPPL', 'hello')])
+  assert.equal(sent.filter((item) => item.kind === 'reply').length, sent.slice(0, before).filter((item) => item.kind === 'reply').length, 'no reply to a rejected applicant')
+}
 await send(ctx, [saysText('UADA', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA')
 // Linking goes straight to the bank-details card in Thai: no language step.

@@ -1,5 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { serviceOptions } from '../lib/leadRules.ts'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
 import { DispatchAdmin, UnlinkedLineUsers } from './DispatchAdmin.tsx'
@@ -22,20 +21,11 @@ type PhotographerLead = PhotographerRecord
 type LeadsResponse = {
   travelers: TravelerLead[]
   photographers: PhotographerLead[]
+  lineApplicationsPerDay?: { date: string; count: number }[]
 }
 
 const fieldClass =
   'mt-2 w-full rounded-2xl border border-line bg-foam px-4 py-3 text-base text-ink outline-none'
-
-function labelFor(value: string, options: readonly { value: string; label: string }[]) {
-  return options.find((option) => option.value === value)?.label ?? value
-}
-
-function formatWhen(value: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
-}
 
 async function readJson(response: Response): Promise<Record<string, unknown>> {
   const type = response.headers.get('content-type') ?? ''
@@ -187,9 +177,6 @@ export function AdminPage() {
       <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
         <p className="text-xs font-medium tracking-[0.18em] text-clay uppercase">Admin</p>
         <h1 className="mt-3 text-4xl sm:text-5xl">Photographer dashboard</h1>
-        <p className="mt-4 max-w-2xl text-muted">
-          Sign in with the admin password to review photographer applications. The password stays on the server.
-        </p>
         {loading ? <p className="mt-10 text-muted">Loading leads…</p> : null}
         {!loading && !leads ? <LoginForm password={password} setPassword={setPassword} submitting={submitting} error={error} onSubmit={onLogin} /> : null}
         {leads ? <LeadLists leads={leads} onUpdated={replacePhotographer} onRemoved={removePhotographer} /> : null}
@@ -303,7 +290,6 @@ function LeadLists({
       <>
         {tabs}
         <div className="mt-12">
-          <UnlinkedLineUsers />
           <DispatchAdmin />
         </div>
       </>
@@ -323,59 +309,17 @@ function LeadLists({
     <>
       {tabs}
       <div className="mt-12 space-y-16">
-        <PhotographerAdmin photographers={leads.photographers} onUpdated={onUpdated} onRemoved={onRemoved} />
-        <section aria-labelledby="traveler-leads">
-          <h2 id="traveler-leads" className="text-3xl">
-            Earlier traveler requests
+        <section aria-labelledby="line-onboarding">
+          <h2 id="line-onboarding" className="text-3xl">
+            LINE onboarding
           </h2>
-          <p className="mt-2 text-sm text-muted">
-            {leads.travelers.length} saved. New traveler requests are no longer collected on this website.
-          </p>
-          <LeadTable
-            empty="No traveler leads yet."
-            headers={['Name', 'Email', 'Destination', 'Service', 'Submitted']}
-            rows={leads.travelers.map((lead) => [
-              lead.name,
-              <a key="email" href={`mailto:${lead.email}`} className="underline decoration-line underline-offset-4">
-                {lead.email}
-              </a>,
-              lead.destination,
-              labelFor(lead.serviceTier, serviceOptions),
-              formatWhen(lead.createdAt),
-            ])}
-          />
+          <div className="mt-4">
+            <UnlinkedLineUsers />
+          </div>
         </section>
+        <PhotographerAdmin photographers={leads.photographers} lineDaily={leads.lineApplicationsPerDay} onUpdated={onUpdated} onRemoved={onRemoved} />
       </div>
     </>
   )
 }
 
-function LeadTable({ headers, rows, empty }: { headers: string[]; rows: ReactNode[][]; empty: string }) {
-  if (rows.length === 0) return <p className="mt-6 text-muted">{empty}</p>
-  return (
-    <div className="mt-6 overflow-x-auto rounded-[1.4rem] border border-line bg-foam">
-      <table className="w-full min-w-[44rem] border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-line text-xs tracking-[0.12em] text-muted uppercase">
-            {headers.map((header) => (
-              <th key={header} scope="col" className="px-4 py-3 font-medium">
-                {header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={index} className="border-b border-line/70 last:border-0">
-              {row.map((cell, cellIndex) => (
-                <td key={cellIndex} className="px-4 py-3 align-top">
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}

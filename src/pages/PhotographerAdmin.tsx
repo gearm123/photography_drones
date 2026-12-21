@@ -1,5 +1,5 @@
 import { PhotographerDispatchControls } from './DispatchAdmin.tsx'
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { currencyOptions, parseRating, serviceOptions, specializationOptions, validatePhotographer, type FieldErrors } from '../lib/leadRules.ts'
 import {
   availabilityOptions,
@@ -12,6 +12,7 @@ import {
   thailandPlaces,
   israelCities,
 } from '../lib/photographerChoices.ts'
+import { inReadinessView, isTestAccount, readinessViews, type Readiness, type ReadinessView } from '../lib/adminViews.ts'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { isPhotographerStatus, profileFilters, reviewFilters, statusLabel, type PhotographerStatus, type ProfileAction } from '../lib/photographerStatus.ts'
 
@@ -116,14 +117,34 @@ async function readError(response: Response) {
 }
 
 export function PhotographerAdmin({
-  photographers,
+  photographers: everyone,
+  lineDaily = [],
   onUpdated,
   onRemoved,
 }: {
   photographers: PhotographerRecord[]
+  /** New applications made in LINE per day, newest first. */
+  lineDaily?: { date: string; count: number }[]
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
+  const [showTest, setShowTest] = useState(false)
+  const [ready, setReady] = useState<ReadinessView>('all')
+  const [info, setInfo] = useState<Record<string, Readiness>>({})
+  const photographers = useMemo(() => (showTest ? everyone : everyone.filter((lead) => !isTestAccount(lead.name))), [everyone, showTest])
+  const testCount = everyone.length - everyone.filter((lead) => !isTestAccount(lead.name)).length
+  useEffect(() => {
+    let live = true
+    fetch('/api/admin/dispatch/photographers', { headers: { Accept: 'application/json' } })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { photographers?: (Readiness & { id: string })[] } | null) => {
+        if (live && data?.photographers) setInfo(Object.fromEntries(data.photographers.map((item) => [item.id, item])))
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [everyone])
   const [duplicateNotice, setDuplicateNotice] = useState('')
   const [filter, setFilter] = useState<Filter>('pending')
   const [selectedId, setSelectedId] = useState<string | null>(photographers[0]?.id ?? null)
@@ -133,8 +154,8 @@ export function PhotographerAdmin({
     [country, photographers],
   )
   const visible = useMemo(
-    () => (filter === 'all' ? inCountry : inCountry.filter((lead) => lead.status === filter)),
-    [filter, inCountry],
+    () => (filter === 'all' ? inCountry : inCountry.filter((lead) => lead.status === filter)).filter((lead) => inReadinessView(ready, info[lead.id])),
+    [filter, inCountry, ready, info],
   )
   const selected = inCountry.find((lead) => lead.id === selectedId) ?? visible[0] ?? null
   const countryOptions: { value: 'all' | Country; label: string; count: number }[] = [
@@ -167,10 +188,8 @@ export function PhotographerAdmin({
         Open an application to see the full profile and portfolio. Pending applications can be approved or rejected.
         Approved photographers can be edited, suspended, or deactivated.
       </p>
-      <p className="mt-3 max-w-2xl text-sm text-muted">
-        Netlify emails an application when you press Email this application, and again when someone new applies. Add an
-        email notification for the form photographer-application. The reply address is the photographer. Approving or
-        rejecting does not send another email.
+      <p className="mt-4 text-sm text-muted">
+        New LINE applications per day: {lineDaily.length === 0 ? 'none yet' : lineDaily.map((day) => `${day.date.slice(5)}: ${day.count}`).join(' · ')}
       </p>
       <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter by country">
         {countryOptions.map((item) => {
@@ -210,6 +229,22 @@ export function PhotographerAdmin({
           )
         })}
       </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by readiness">
+        {readinessViews.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            aria-pressed={ready === item.value}
+            className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${ready === item.value ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
+            onClick={() => setReady(item.value)}
+          >
+            {item.label}
+          </button>
+        ))}
+        <label className="ml-2 inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={showTest} onChange={(event) => setShowTest(event.target.checked)} className="size-4" /> Show test accounts{testCount ? ` (${testCount})` : ''}
+        </label>
+      </div>
       <p className="mt-6 text-xl font-semibold" aria-live="polite">
         {country === 'all' ? 'All countries' : country} · {filters.find((item) => item.value === filter)?.label} —{' '}
         {visible.length} {visible.length === 1 ? 'applicant' : 'applicants'}
@@ -244,6 +279,14 @@ export function PhotographerAdmin({
                     <span className="mt-2 inline-flex rounded-full bg-sand px-2 py-1 text-[0.7rem] font-medium tracking-[0.12em] uppercase">
                       {statusLabel(lead.status)}
                     </span>
+                    <span className="ml-2 mt-2 inline-flex rounded-full border border-line px-2 py-1 text-[0.7rem] font-medium">{lead.source === 'line' ? 'via LINE' : 'via website'}</span>
+                    {info[lead.id] ? (
+                      <span className="mt-2 flex gap-2 text-[0.7rem] font-medium">
+                        <span>LINE {info[lead.id].lineLinked ? '✓' : '–'}</span>
+                        <span>Bank {info[lead.id].payoutComplete ? '✓' : '–'}</span>
+                        <span>Available {info[lead.id].available ? '✓' : '–'}</span>
+                      </span>
+                    ) : null}
                   </button>
                 </li>
               )
@@ -354,6 +397,15 @@ function PhotographerDetail({
           : 'Hidden from the app until this application is approved. Email, WhatsApp, equipment, experience, and availability stay private.'}
       </p>
       {lead.status === 'approved' ? <PhotographerDispatchControls id={lead.id} /> : null}
+      {lead.samplePhotos > 0 ? (
+        <div className="mt-4 flex flex-wrap gap-2" aria-label="Sample photos">
+          {Array.from({ length: lead.samplePhotos }, (_, n) => (
+            <a key={n} href={`/api/admin/application-photo/${lead.id}/${n}`} target="_blank" rel="noreferrer">
+              <img src={`/api/admin/application-photo/${lead.id}/${n}`} alt={`Sample photo ${n + 1}`} className="h-24 w-24 rounded-xl object-cover" />
+            </a>
+          ))}
+        </div>
+      ) : null}
       <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
         <Detail label="Email">
           {lead.email ? (

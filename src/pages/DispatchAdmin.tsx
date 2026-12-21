@@ -17,6 +17,9 @@ async function request(url: string, init?: RequestInit): Promise<Record<string, 
 const post = (url: string, body: unknown) =>
   request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
 
+/** Once the photographer has checked in, show ARRIVED instead of EN ROUTE. */
+const statusText = (booking: DispatchBooking) => (booking.status === 'en_route' && booking.checkedInAt ? 'arrived' : booking.status.replace(/_/g, ' '))
+
 const when = (value: string | null) => (value ? new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(value)) : '')
 
 type OutboxMessage = { id: string; created_at: string; kind: string; recipient: string; subject: string; body: string }
@@ -24,6 +27,7 @@ type OutboxMessage = { id: string; created_at: string; kind: string; recipient: 
 export function DispatchAdmin() {
   const [bookings, setBookings] = useState<DispatchBooking[] | null>(null)
   const [simulation, setSimulation] = useState(false)
+  const [testTools, setTestTools] = useState(false)
   const [outbox, setOutbox] = useState<OutboxMessage[]>([])
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -74,6 +78,11 @@ export function DispatchAdmin() {
         Dispatch
       </h2>
       <p className="mt-2 text-sm text-muted">Live view of bookings being matched and served. Refreshes every 10 seconds. Times are Thailand time.</p>
+      {simulation ? (
+        <label className="mt-3 inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={testTools} onChange={(event) => setTestTools(event.target.checked)} className="size-4" /> Show test tools
+        </label>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-4 text-sm text-clay">
           {error}
@@ -96,7 +105,7 @@ export function DispatchAdmin() {
                       <p className="font-medium">
                         {booking.reference} · {serviceTierNames[booking.service as ServiceId] ?? booking.service} · {booking.hours}h
                       </p>
-                      <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium tracking-[0.14em] uppercase">{booking.status.replace(/_/g, ' ')}</span>
+                      <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium tracking-[0.14em] uppercase">{statusText(booking)}</span>
                     </div>
                     <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                       <Field label="When">{booking.mode === 'now' ? `ASAP (requested ${when(booking.startAt)})` : when(booking.startAt)}</Field>
@@ -169,7 +178,7 @@ export function DispatchAdmin() {
                         </button>
                       ) : null}
                     </div>
-                    {simulation ? (
+                    {simulation && testTools ? (
                       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                         <span className="text-xs tracking-[0.12em] text-muted uppercase">Test only</span>
                         {(

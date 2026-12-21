@@ -17,7 +17,6 @@ export function Footer() {
     { href: '/terms/', label: 'Terms of service' },
     { href: '/refunds/', label: 'Refund policy' },
     { href: '/privacy/', label: t.footer.privacy },
-    { href: '/admin', label: t.footer.leads },
   ]
 
   return (

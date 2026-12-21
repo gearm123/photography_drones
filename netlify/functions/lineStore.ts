@@ -27,10 +27,16 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
     async claimEvent(eventId) {
       return rows(await db.sql`INSERT INTO line_webhook_events (event_id) VALUES (${eventId}) ON CONFLICT DO NOTHING RETURNING event_id`).length > 0
     },
+    async applicationOf(userId) {
+      const row = rows(await db.sql`
+        SELECT l.status FROM photographer_availability av JOIN photographer_leads l ON l.id = av.photographer_id WHERE av.channel = ${userId} LIMIT 1
+      `)[0]
+      return row?.status === 'pending' ? 'pending' : row?.status === 'rejected' ? 'rejected' : null
+    },
     async byUser(userId) {
       const row = rows(await db.sql`
         SELECT l.id, l.name, av.language FROM photographer_availability av JOIN photographer_leads l ON l.id = av.photographer_id
-        WHERE av.channel = ${userId} LIMIT 1
+        WHERE av.channel = ${userId} AND l.status NOT IN ('pending', 'rejected') LIMIT 1
       `)[0]
       return row ? { id: text(row.id), name: text(row.name).split(/\s+/)[0] ?? '', language: row.language === 'en' ? 'en' : 'th' } : null
     },

@@ -53,6 +53,44 @@ export type PayoutFormDeps = {
   line: LineApi | null
   /** Links a new LINE friend to the one photographer with their phone, if there is exactly one. True when linked. */
   autoLink?: (userId: string, phone: string) => Promise<boolean>
+  /** True when any photographer already has this phone. Without it, every phone counts as known (no application is made). */
+  phoneKnown?: (phone: string) => Promise<boolean>
+  /** Makes a pending application from the form and links the LINE user to it. */
+  apply?: (userId: string, phone: string, name: string, application: Application, token: string) => Promise<void>
+}
+
+export const islands = ['Koh Samui', 'Koh Phangan', 'Koh Tao'] as const
+export const applicationServices = ['phone', 'camera', 'drone'] as const
+const tierOf = { phone: 'mobile', camera: 'professional', drone: 'drone' } as const
+
+export type Application = { island: (typeof islands)[number]; specialties: ('mobile' | 'professional' | 'drone')[]; years: number; experience: string; portfolioUrls: string[] }
+
+/** The application fields of the form: island, services, years of experience and an optional portfolio link or Instagram. */
+export function checkApplication(body: Record<string, unknown>): { ok: true; value: Application } | { ok: false; error: string } {
+  const island = (islands as readonly string[]).find((item) => item === body.island)
+  if (!island) return { ok: false, error: 'Choose your island. / เลือกเกาะของคุณ' }
+  const picked = Array.isArray(body.services) ? body.services.filter((item): item is (typeof applicationServices)[number] => (applicationServices as readonly unknown[]).includes(item)) : []
+  if (picked.length === 0) return { ok: false, error: 'Choose at least one service. / เลือกบริการอย่างน้อยหนึ่งอย่าง' }
+  const years = typeof body.years === 'number' || (typeof body.years === 'string' && body.years.trim() !== '') ? Number(body.years) : NaN
+  if (!Number.isInteger(years) || years < 0 || years > 60) return { ok: false, error: 'Enter your years of experience (0 to 60). / กรอกประสบการณ์เป็นปี (0-60)' }
+  const raw = typeof body.portfolio === 'string' ? body.portfolio.trim().slice(0, 300) : ''
+  const handle = raw.replace(/^@/, '')
+  let portfolio: string | null = null
+  if (raw) {
+    if (/^https?:\/\/[^\s<>]+$/i.test(raw)) portfolio = raw
+    else if (/^[A-Za-z0-9._]{2,30}$/.test(handle)) portfolio = `https://instagram.com/${handle}`
+    else return { ok: false, error: 'Enter a link or your Instagram name, or leave it empty. / กรอกลิงก์หรือชื่อ Instagram หรือเว้นว่างไว้' }
+  }
+  return {
+    ok: true,
+    value: {
+      island: island as Application['island'],
+      specialties: [...new Set(picked.map((item) => tierOf[item]))],
+      years,
+      experience: years === 0 ? 'Less than 1 year' : years === 1 ? '1 year' : `${years} years`,
+      portfolioUrls: portfolio ? [portfolio] : [],
+    },
+  }
 }
 
 /** GET ?token= checks the link and gives the first name. POST saves the details. */
@@ -139,6 +177,10 @@ async function onboardingSubmit(body: Record<string, unknown>, token: string, se
   if (!phone) return json(400, { error: 'Enter the phone number you applied with, with the country code. / กรอกเบอร์โทรที่ใช้สมัคร พร้อมรหัสประเทศ' })
   const checked = checkPayoutForm({ ...body, accountName: name })
   if (!checked.ok) return json(400, { error: checked.error })
+  // Nobody has this phone: this is a new application, so the application fields count too.
+  const isNew = deps.phoneKnown && deps.apply ? !(await deps.phoneKnown(phone)) : false
+  const application = isNew ? checkApplication(body) : null
+  if (application && !application.ok) return json(400, { error: application.error })
   // Claim the link first so it works once.
   const claimed = rows(await db.sql`
     UPDATE line_onboarding_tokens SET used_at = now() WHERE token = ${token} AND used_at IS NULL AND expires_at > now() RETURNING line_user_id
@@ -156,6 +198,14 @@ async function onboardingSubmit(body: Record<string, unknown>, token: string, se
   } catch (error) {
     await db.sql`UPDATE line_onboarding_tokens SET used_at = NULL WHERE token = ${token}`
     throw error
+  }
+  if (isNew && application?.ok && deps.apply) {
+    try {
+      await deps.apply(userId, phone, name, application.value, token)
+      return json(200, { ok: true, onboarding: true, application: true })
+    } catch (error) {
+      console.error(`onboarding application failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+    }
   }
   // Exactly one photographer has this phone: linked now, and "You're all set" is sent instead of the waiting message.
   try {

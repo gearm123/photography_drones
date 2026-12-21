@@ -2,17 +2,16 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   actionAllowed,
   bookingActions,
-  bookingStatuses,
   bookingStatusLabel,
   type AdminBooking,
   type BookingAction,
-  type BookingStatus,
 } from '../lib/bookingStatus.ts'
+import { bookingViews, inBookingView, type BookingView } from '../lib/adminViews.ts'
 import { serviceTierNames, type ServiceId } from '../lib/pricing.ts'
 
-type Filter = 'all' | BookingStatus
+type Filter = BookingView
 
-const filters: { value: Filter; label: string }[] = [{ value: 'all', label: 'All' }, ...bookingStatuses]
+const filters = bookingViews
 
 const refundReasonLabels: Record<string, string> = {
   no_show: "Photographer didn't show",
@@ -38,7 +37,7 @@ async function request(url: string, init?: RequestInit): Promise<Record<string, 
 
 export function BookingAdmin() {
   const [bookings, setBookings] = useState<AdminBooking[] | null>(null)
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<Filter>('active')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [links, setLinks] = useState<Record<string, string>>({})
@@ -145,7 +144,7 @@ export function BookingAdmin() {
 
   const all = bookings ?? []
   const reports = all.filter((booking) => booking.status === 'refund_requested')
-  const visible = filter === 'all' ? all : all.filter((booking) => booking.status === filter)
+  const visible = all.filter((booking) => inBookingView(filter, booking.status))
 
   return (
     <section aria-labelledby="bookings">
@@ -194,7 +193,7 @@ export function BookingAdmin() {
       ) : null}
       <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter bookings">
         {filters.map((item) => {
-          const count = item.value === 'all' ? all.length : all.filter((booking) => booking.status === item.value).length
+          const count = all.filter((booking) => inBookingView(item.value, booking.status)).length
           const active = filter === item.value
           return (
             <button
@@ -223,7 +222,7 @@ export function BookingAdmin() {
       {bookings === null ? (
         error ? null : <p className="mt-8 text-muted">Loading bookings…</p>
       ) : visible.length === 0 ? (
-        <p className="mt-8 text-muted">{filter === 'all' ? 'No bookings yet.' : `No ${bookingStatusLabel(filter).toLowerCase()} bookings.`}</p>
+        <p className="mt-8 text-muted">{filter === 'all' ? 'No bookings yet.' : `No ${filters.find((item) => item.value === filter)?.label.toLowerCase()} bookings.`}</p>
       ) : (
         <ul className="mt-6 space-y-4">
           {visible.map((booking) => (

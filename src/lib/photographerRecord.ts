@@ -19,6 +19,9 @@ export type PhotographerRecord = {
   lineId: string
   utmSource: string
   utmCampaign: string
+  /** 'line' for applications made in LINE. */
+  source: string
+  samplePhotos: number
 }
 
 type LeadRow = Record<string, unknown>
@@ -72,5 +75,7 @@ export function mapPhotographer(row: LeadRow): PhotographerRecord {
     lineId: text(row.line_id),
     utmSource: text(row.utm_source),
     utmCampaign: text(row.utm_campaign),
+    source: text(row.source),
+    samplePhotos: Number(row.sample_photos) || 0,
   }
 }

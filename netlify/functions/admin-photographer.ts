@@ -8,6 +8,8 @@ import { statusAfter } from '../../src/lib/photographerStatus.ts'
 import { syncPublicProfile } from '../../src/lib/publicProfileSync.ts'
 import { agentKeyIsValid, sessionIsValid } from './adminSession.ts'
 import { database, errorText, json, readJson, saveFailed } from './leadHttp.ts'
+import { lineSettings, realLineApi } from './line.ts'
+import { notifyApplicant } from './lineOnboarding.ts'
 
 type LeadRow = Record<string, unknown>
 
@@ -30,7 +32,7 @@ async function findPhotographer(db: ReturnType<typeof database>, id: number): Pr
   const found = await db.sql<LeadRow>`
     SELECT id, name, email, phone, location, equipment, experience, availability, working_areas,
       hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
-        line_id, utm_source, utm_campaign, phone_normalized, rating
+        line_id, utm_source, utm_campaign, phone_normalized, rating, source, sample_photos
     FROM photographer_leads
     WHERE id = ${id}
     LIMIT 1
@@ -130,7 +132,7 @@ export default async function handler(req: Request): Promise<Response> {
         WHERE id = ${id}
         RETURNING id, name, email, phone, location, equipment, experience, availability, working_areas,
           hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
-        line_id, utm_source, utm_campaign, phone_normalized, rating
+        line_id, utm_source, utm_campaign, phone_normalized, rating, source, sample_photos
       `
       const row = firstRow(updated)
       if (!row) return json(404, { error: 'Photographer not found.' })
@@ -163,10 +165,15 @@ export default async function handler(req: Request): Promise<Response> {
       WHERE id = ${id} AND status = ${currentStatus}
       RETURNING id, name, email, phone, location, equipment, experience, availability, working_areas,
         hourly_rate_cents, currency, specialties, specialization, portfolio_urls, portfolio_url, status, created_at,
-        line_id, utm_source, utm_campaign, phone_normalized, rating
+        line_id, utm_source, utm_campaign, phone_normalized, rating, source, sample_photos
     `
     const row = firstRow(updated)
     if (!row) return json(409, { error: 'That application changed. Refresh and try again.' })
+    // An applicant who is already linked on LINE hears the decision there.
+    if (action === 'approve' || action === 'reject') {
+      const line = lineSettings()
+      await notifyApplicant(db, line ? realLineApi(line.token) : null, String(id), action)
+    }
     return json(200, { photographer: await finish(row) })
   } catch (error) {
     const text = errorText(error)

@@ -321,6 +321,21 @@ function PhotographerForm() {
         <div role="status" className="mt-8 rounded-2xl bg-white/10 px-5 py-6">
           <p className="font-display text-2xl">{t.leads.received}</p>
           <p className={`mt-2 text-sm ${quiet}`}>{t.leads.success}</p>
+          <div className="mt-6 border-t border-white/15 pt-6">
+            <p className="font-display text-xl">ขั้นตอนสุดท้าย: เพิ่ม Tripframe ใน LINE เพื่อรับงาน</p>
+            <p className={`mt-1 text-sm ${quiet}`}>Last step: add Tripframe on LINE to receive jobs</p>
+            <a
+              href="https://line.me/R/ti/p/@955tdsfq"
+              target="_blank"
+              rel="noreferrer"
+              className="mt-4 inline-flex min-h-14 w-full items-center justify-center rounded-full bg-[#06c755] px-6 text-lg font-semibold text-white"
+            >
+              เพิ่มเพื่อนใน LINE · Add on LINE
+            </a>
+            <img src="/images/line-qr.svg" width="160" height="160" alt="QR code to add Tripframe on LINE" className="mt-4 rounded-xl bg-white p-2" />
+            <p className={`mt-3 text-sm ${quiet}`}>ใช้เบอร์โทรเดียวกับที่สมัคร</p>
+            <p className={`text-sm ${quiet}`}>Use the same phone number you applied with</p>
+          </div>
         </div>
       ) : (
         <form ref={formRef} className="relative mt-8 space-y-5" onSubmit={onSubmit} noValidate>
@@ -512,7 +527,7 @@ function PhotographerForm() {
                 <legend className="text-sm font-medium">{t.leads.areas}</legend>
                 <p className={`mt-1 text-sm ${quiet}`}>{t.leads.areasHint}</p>
                 <div className="mt-2 max-h-64 space-y-4 overflow-y-auto">
-                  {placeGroups.map((group) => (
+                  {placeGroups.filter((group) => group.country === 'thailand').map((group) => (
                     <div key={group.country}>
                       <p className="text-sm font-medium">{t.leads.countries[group.country]}</p>
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
