@@ -35,6 +35,11 @@
   status = 301
 
 [[redirects]]
+  from = "/line"
+  to = "/line/"
+  status = 301
+
+[[redirects]]
   from = "/privacy"
   to = "/privacy/"
   status = 301

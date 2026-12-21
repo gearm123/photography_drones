@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>สมัครเป็นช่างภาพกับ Tripframe</title>
+    <meta name="robots" content="noindex" />
+    <style>
+      body{margin:0;font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif;background:#f6f1e9;color:#10222b;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
+      main{max-width:26rem;padding:2rem 1.25rem}
+      h1{font-size:1.6rem;margin:0 0 1.5rem}
+      a.go{display:block;background:#06c755;color:#fff;font-size:1.25rem;font-weight:700;text-decoration:none;padding:1.1rem;border-radius:999px}
+      p{margin:1.25rem 0 0;font-size:1.05rem}
+      .hint{font-size:.9rem;color:#5b6b72}
+      img{margin-top:1.5rem;background:#fff;padding:.5rem;border-radius:.75rem}
+      #wait{color:#5b6b72}
+      #card{display:none}
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="wait">กำลังเปิด LINE…</p>
+      <div id="card">
+        <h1>สมัครเป็นช่างภาพกับ Tripframe</h1>
+        <a class="go" id="open" href="https://line.me/R/ti/p/@955tdsfq">เปิด LINE เพื่อสมัคร</a>
+        <p>กด 'เพิ่มเพื่อน' แล้วระบบจะส่งแบบฟอร์มให้ทันที</p>
+        <p class="hint">ถ้าไม่เปิด: กด ⋯ มุมขวาบน แล้วเลือก 'เปิดในเบราว์เซอร์'</p>
+        <img src="/images/line-qr.svg" width="160" height="160" alt="QR code เพิ่ม Tripframe ใน LINE" />
+      </div>
+    </main>
+    <script>
+      (function () {
+        var web = 'https://line.me/R/ti/p/@955tdsfq'
+        var ua = navigator.userAgent
+        var app = web
+        if (/Android/i.test(ua)) app = 'intent://ti/p/@955tdsfq#Intent;scheme=line;package=jp.naver.line.android;S.browser_fallback_url=https%3A%2F%2Fline.me%2FR%2Fti%2Fp%2F%40955tdsfq;end'
+        else if (/iPhone|iPad|iPod/i.test(ua)) app = 'line://ti/p/@955tdsfq'
+        document.getElementById('open').href = app
+        if (app !== web) location.href = app
+        setTimeout(function () {
+          document.getElementById('wait').style.display = 'none'
+          document.getElementById('card').style.display = 'block'
+        }, 1500)
+      })()
+    </script>
+  </body>
+</html>
