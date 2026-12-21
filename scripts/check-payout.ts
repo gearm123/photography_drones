@@ -37,6 +37,7 @@ type Token = { photographerId: number; expiresAt: number; used: boolean }
 const tokens = new Map<string, Token>()
 const saved = new Map<number, { method: string; enc: string }>()
 let now = Date.UTC(2026, 11, 20)
+const tracked: string[] = []
 let failInsert = false
 const db = {
   async sql(strings: TemplateStringsArray, ...v: unknown[]) {
@@ -49,9 +50,9 @@ const db = {
       tokens.set(v[0] as string, { photographerId: v[1] as number, expiresAt: now + 7 * 86_400_000, used: false })
       return []
     }
-    if (q.includes('SELECT l.name FROM photographer_payout_tokens')) {
+    if (q.includes('SELECT t.photographer_id, l.name FROM photographer_payout_tokens')) {
       const k = tokens.get(v[0] as string)
-      return k && !k.used && k.expiresAt > now ? [{ name: 'Ada Lovelace' }] : []
+      return k && !k.used && k.expiresAt > now ? [{ photographer_id: k.photographerId, name: 'Ada Lovelace' }] : []
     }
     if (q.includes('UPDATE photographer_payout_tokens t SET used_at = now()')) {
       const k = tokens.get(v[0] as string)
@@ -69,6 +70,7 @@ const db = {
       return []
     }
     if (q.includes('FROM line_onboarding_tokens')) return []
+    if (q.includes('INSERT INTO photographer_availability')) { tracked.push(q.includes('form_opened_at') ? 'opened' : q.includes('form_submitted_at') ? 'submitted' : 'other'); return [] }
     if (q.includes('SELECT channel, language FROM photographer_availability')) return [{ channel: 'UADA', language: 'en' }]
     throw new Error(`unexpected query: ${q}`)
   },
@@ -84,6 +86,7 @@ const token = await createPayoutToken(db as never, '7')
 assert.ok(token.length >= 20)
 const info = await (await get(token)).json() as { name: string; banks: string[] }
 assert.equal(info.name, 'Ada')
+assert.deepEqual(tracked, ['opened'], 'opening the form is tracked')
 assert.deepEqual(info.banks, [...thaiBanks])
 assert.equal((await get('x'.repeat(20))).status, 410, 'unknown token')
 assert.equal((await post({ token, ...good, accountNumber: '12' })).status, 400, 'bad details do not use the link up')
@@ -95,6 +98,7 @@ assert.equal(tokens.get(token)!.used, false, 'a failed save keeps the link usabl
 failInsert = false
 assert.equal((await post({ token, ...good })).status, 200)
 assert.equal(tokens.get(token)!.used, true)
+assert.deepEqual(tracked, ['opened', 'submitted'], 'submitting is tracked')
 const stored = saved.get(7)!
 assert.ok(stored.enc.startsWith('v1:') && !stored.enc.includes('1234567890'), 'stored encrypted')
 assert.equal((JSON.parse(decryptText(stored.enc, process.env.PAYOUT_ENCRYPTION_KEY!)) as PayoutDetails).accountNumber, '1234567890')

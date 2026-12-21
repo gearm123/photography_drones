@@ -107,6 +107,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
   const unlinkedLanguage = new Map<string, 'en' | 'th'>()
   const unlinkedSubmitted = new Set<string>()
   const onboardingTokens: string[] = []
+  const onboardingSent: string[] = []
   const tokens = new Map<string, { id: string; used: boolean }>([['tok-ada-0123456789abc', { id: '1', used: false }]])
   const unlinkedUsers = new Map<string, string | null>()
   const payoutDone = new Set<string>()
@@ -121,6 +122,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     async link(id, user) { people.find((p) => p.id === id)!.user = user; unlinkedUsers.delete(user); unlinkedLanguage.delete(user) },
     async unlinkedInfo(user) { return { language: unlinkedLanguage.get(user) ?? null, submitted: unlinkedSubmitted.has(user) } },
     async setUnlinkedLanguage(user, language) { unlinkedLanguage.set(user, language) },
+    async markOnboardingSent(target, ok) { onboardingSent.push(`${'userId' in target ? target.userId : `p${target.photographerId}`}:${ok}`) },
     async createOnboardingToken(user) { const t = `onb-token-${user}-${onboardingTokens.length + 1}-0123456789`; onboardingTokens.push(t); return t },
     async rememberUnlinked(user, name) { unlinkedUsers.set(user, name) },
     async unlink(id) { people.find((p) => p.id === id)!.user = null },
@@ -147,7 +149,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     },
     async markNoShowPrompted(id) { noShowPrompted.push(id) },
   }
-  return { store, available, state, reminded, tokens, unlinkedUsers, unlinkedLanguage, unlinkedSubmitted, onboardingTokens, payoutDone, payoutTokens }
+  return { store, available, state, reminded, tokens, unlinkedUsers, unlinkedLanguage, unlinkedSubmitted, onboardingTokens, onboardingSent, payoutDone, payoutTokens }
 }
 
 const sign = (body: string) => createHmac('sha256', SECRET).update(body).digest('base64')
@@ -222,6 +224,7 @@ people[0]!.language = 'th'
 await send(ctx, [{ type: 'follow', source: user('UADA') }])
 assert.equal(lineStore.unlinkedUsers.get('UADA'), 'Name of UADA', 'a follower is kept with their display name')
 assert.equal(lastReply().includes('a=lang'), false, 'no language choice')
+assert.deepEqual(lineStore.onboardingSent, ['UADA:true'], 'the welcome card is tracked as sent')
 {
   const card = JSON.parse(lastReply())[0][0]
   const url = 'https://example.test/payout-details/?token=onb-token-UADA-1-0123456789'
@@ -254,6 +257,7 @@ lineStore.unlinkedSubmitted.delete('UADA')
 await send(ctx, [saysText('UADA', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA')
 // Linking goes straight to the bank-details card in Thai: no language step.
+assert.ok(lineStore.onboardingSent.includes('p1:true'), 'the bank-details card is tracked as sent')
 assert.equal(lastReply().includes('a=lang'), false)
 assert.deepEqual(lineStore.payoutTokens, ['payout-token-1-0123456789'])
 assert.ok(lastReply().includes('ยินดีต้อนรับสู่ Tripframe คุณAda!') && lastReply().includes('เพิ่มบัญชีธนาคาร') && !lastReply().includes('Add bank details'), 'Thai card')

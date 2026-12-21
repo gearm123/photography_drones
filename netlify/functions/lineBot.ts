@@ -33,6 +33,8 @@ export type LineStore = {
   /** What we know about a LINE user who is not linked: the language they chose and whether they sent the form. */
   unlinkedInfo(userId: string): Promise<{ language: 'en' | 'th' | null; submitted: boolean }>
   setUnlinkedLanguage(userId: string, language: 'en' | 'th'): Promise<void>
+  /** The onboarding or bank-details message went out to this photographer or unlinked LINE user. */
+  markOnboardingSent(target: { photographerId: string } | { userId: string }, ok: boolean): Promise<void>
   /** A new single-use form link token (7 days) for the onboarding form of this LINE user. */
   createOnboardingToken(userId: string): Promise<string>
   /** Links the LINE user to the photographer and drops them from the unlinked list. */
@@ -186,6 +188,7 @@ async function handleEvent(ctx: BotContext, event: LineEvent): Promise<LineMessa
     if (owner) {
       await ctx.store.link(owner.id, userId)
       // No language step: Thai by default, straight to the bank-details card (or "all set" when details are on file).
+      await ctx.store.markOnboardingSent({ photographerId: owner.id }, true)
       return [await onboardingMessage(ctx.store, owner, ctx.siteUrl)]
     }
     // An old language button still works for someone who is not linked yet.
@@ -221,6 +224,7 @@ async function unlinked(ctx: BotContext, userId: string): Promise<LineMessage[]>
   const info = await ctx.store.unlinkedInfo(userId)
   // Already sent the form: no new link, just the reassurance.
   if (info.submitted) return localize([text(both("We're checking your account. You'll get a message here as soon as you can start receiving jobs.", 'เรากำลังตรวจสอบบัญชีของคุณ คุณจะได้รับข้อความที่นี่ทันทีเมื่อเริ่มรับงานได้'))], info.language ?? 'th')
+  await ctx.store.markOnboardingSent({ userId }, true)
   return welcomeMessages(ctx.store, userId, info.language, ctx.siteUrl)
 }
 

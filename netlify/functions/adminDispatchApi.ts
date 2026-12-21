@@ -9,13 +9,14 @@ import { configuredDeps, sqlLineStore } from './lineStore.ts'
 import { publishRichMenu } from './lineRichMenu.ts'
 import { lineSettings, realLineApi } from './line.ts'
 import { onboardingMessage, payoutLink, welcomeMessages } from './lineBot.ts'
+import { markOnboardingSent } from './onboardingTracking.ts'
 import { linkLineUser, suggestMatch, unlinkedPhotographers } from './lineOnboarding.ts'
 import { bankDetailsCard, localize } from './lineFlex.ts'
 import { createPayoutToken } from './payoutOnboarding.ts'
 import { decryptText, payoutKey } from './payoutCrypto.ts'
 import { maskPayout, type PayoutDetails } from '../../src/lib/earnings.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
-import { launchRegions } from '../../src/lib/regions.ts'
+import { launchRegions, regionByIdOrName } from '../../src/lib/regions.ts'
 import { paypalSettings } from './paypal.ts'
 
 type Row = Record<string, unknown>
@@ -249,7 +250,7 @@ export async function createLineLink(req: Request, db: QueryDatabase): Promise<R
 export async function listUnlinkedLineUsers(db: QueryDatabase): Promise<Response> {
   try {
     const users = rows(await db.sql`
-      SELECT line_user_id, display_name, last_seen_at, language, entered_name, entered_phone, submitted_at FROM line_unlinked_users ORDER BY last_seen_at DESC LIMIT 100
+      SELECT line_user_id, display_name, last_seen_at, language, entered_name, entered_phone, submitted_at, onboarding_sent_at, onboarding_send_ok, form_opened_at FROM line_unlinked_users ORDER BY last_seen_at DESC LIMIT 100
     `)
     const photographers = await unlinkedPhotographers(db)
     return json(200, {
@@ -261,6 +262,9 @@ export async function listUnlinkedLineUsers(db: QueryDatabase): Promise<Response
         enteredName: row.entered_name == null ? null : text(row.entered_name),
         enteredPhone: row.entered_phone == null ? null : text(row.entered_phone),
         submittedAt: iso(row.submitted_at),
+        onboardingSentAt: iso(row.onboarding_sent_at),
+        onboardingSendOk: row.onboarding_send_ok == null ? null : row.onboarding_send_ok === true,
+        formOpenedAt: iso(row.form_opened_at),
         suggestion: suggestMatch(row.entered_phone == null ? null : text(row.entered_phone), photographers),
       })),
       photographers: photographers.map((item) => ({ id: item.id, name: item.name })),
@@ -331,8 +335,10 @@ export async function sendOnboarding(req: Request, db: QueryDatabase): Promise<R
       try {
         const card = await welcomeMessages(store, userId, language, siteUrl())
         await line.push(userId, card)
+        await markOnboardingSent(db, { userId }, true)
         sent += 1
       } catch (error) {
+        await markOnboardingSent(db, { userId }, false)
         failed += 1
         console.error(`line onboarding failed: ${error instanceof Error ? error.message : 'unknown error'}`)
       }
@@ -340,6 +346,45 @@ export async function sendOnboarding(req: Request, db: QueryDatabase): Promise<R
     return json(200, { ok: true, sent, failed })
   } catch (error) {
     return saveFailed('line onboarding', error)
+  }
+}
+
+/** The onboarding overview: approved photographers in Thailand, where each one stands, and how many LINE users wait to be linked. */
+export async function listOnboarding(db: QueryDatabase): Promise<Response> {
+  try {
+    const found = rows(await db.sql`
+      SELECT l.id, l.name, l.location, l.phone, l.phone_normalized, COALESCE(av.available, false) AS available, (av.channel IS NOT NULL) AS line_linked,
+        av.onboarding_sent_at, av.onboarding_send_ok, av.form_opened_at, av.form_submitted_at
+      FROM photographer_leads l LEFT JOIN photographer_availability av ON av.photographer_id = l.id
+      WHERE l.status = 'approved'
+    `)
+    const banks = new Set(rows(await db.sql`SELECT photographer_id FROM photographer_payout_methods WHERE method = 'bank'`).map((row) => text(row.photographer_id)))
+    const waiting = Number(rows(await db.sql`SELECT count(*) AS n FROM line_unlinked_users`)[0]?.n ?? 0)
+    const list = found
+      .filter((row) => regionByIdOrName(text(row.location))?.country === 'Thailand' || text(row.phone_normalized || row.phone).startsWith('+66'))
+      .map((row) => {
+        const id = text(row.id)
+        const line = row.line_linked === true
+        const bank = banks.has(id)
+        const available = row.available === true
+        const stage = !line ? 'not_on_line' : !bank ? 'waiting_bank' : available ? 'ready' : 'ready_unavailable'
+        return {
+          id, name: text(row.name), island: text(row.location), line, bank, available, stage,
+          onboardingSentAt: iso(row.onboarding_sent_at),
+          onboardingSendOk: row.onboarding_send_ok == null ? null : row.onboarding_send_ok === true,
+          formOpenedAt: iso(row.form_opened_at),
+          formSubmittedAt: iso(row.form_submitted_at),
+        }
+      })
+    const order = ['ready_unavailable', 'waiting_bank', 'not_on_line', 'ready']
+    list.sort((a, b) => order.indexOf(a.stage) - order.indexOf(b.stage) || a.name.localeCompare(b.name))
+    const count = (stage: string) => list.filter((item) => item.stage === stage).length
+    return json(200, {
+      counts: { ready: count('ready'), waitingBank: count('waiting_bank'), readyUnavailable: count('ready_unavailable'), notOnLine: count('not_on_line'), unlinkedWaiting: waiting },
+      photographers: list,
+    })
+  } catch (error) {
+    return saveFailed('onboarding overview', error)
   }
 }
 
@@ -359,7 +404,13 @@ export async function sendPhotographerOnboarding(req: Request, db: QueryDatabase
     const language = found.language === 'en' ? 'en' : 'th'
     const person = { id, name: text(found.name).split(/\s+/)[0] ?? '', language } as const
     const card = await onboardingMessage(sqlLineStore(db), person, siteUrl())
-    await line.push(text(found.channel), localize([card], language))
+    try {
+      await line.push(text(found.channel), localize([card], language))
+    } catch (error) {
+      await markOnboardingSent(db, { photographerId: id }, false)
+      throw error
+    }
+    await markOnboardingSent(db, { photographerId: id }, true)
     return json(200, { ok: true, sent: (await sqlLineStore(db).payoutComplete(id)) ? 'all-set' : 'bank-details' })
   } catch (error) {
     return saveFailed('photographer onboarding', error)
@@ -391,7 +442,13 @@ export async function resendPayoutLink(req: Request, db: QueryDatabase): Promise
     if (!found) return json(404, { error: 'Only an approved photographer can get a payout link.' })
     if (!found.channel) return json(409, { error: 'This photographer is not linked to LINE yet.' })
     const link = payoutLink(siteUrl(), await createPayoutToken(db, id))
-    await realLineApi(line.token).push(text(found.channel), localize([bankDetailsCard(text(found.name).split(/\s+/)[0] ?? '', link)], found.language === 'en' ? 'en' : 'th'))
+    try {
+      await realLineApi(line.token).push(text(found.channel), localize([bankDetailsCard(text(found.name).split(/\s+/)[0] ?? '', link)], found.language === 'en' ? 'en' : 'th'))
+    } catch (error) {
+      await markOnboardingSent(db, { photographerId: id }, false)
+      throw error
+    }
+    await markOnboardingSent(db, { photographerId: id }, true)
     return json(200, { ok: true })
   } catch (error) {
     return saveFailed('payout link', error)

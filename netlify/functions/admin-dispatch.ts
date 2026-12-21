@@ -1,5 +1,5 @@
 import type { Config } from '@netlify/functions'
-import { assignLineUser, confirmLineUser, createLineLink, dispatchAction, listDispatch, listPhotographerDispatch, listUnlinkedLineUsers, resendPayoutLink, sendOnboarding, sendPhotographerOnboarding, setAvailability, setupLineMenu, unlinkLine } from './adminDispatchApi.ts'
+import { assignLineUser, confirmLineUser, createLineLink, dispatchAction, listDispatch, listOnboarding, listPhotographerDispatch, listUnlinkedLineUsers, resendPayoutLink, sendOnboarding, sendPhotographerOnboarding, setAvailability, setupLineMenu, unlinkLine } from './adminDispatchApi.ts'
 import { sessionIsValid } from './adminSession.ts'
 import { database, json } from './leadHttp.ts'
 
@@ -19,6 +19,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (path.endsWith('/line-unlink')) return req.method === 'POST' ? unlinkLine(req, db) : json(405, { error: 'Method not allowed.' })
   if (path.endsWith('/action')) return req.method === 'POST' ? dispatchAction(req, db) : json(405, { error: 'Method not allowed.' })
   if (req.method !== 'GET') return json(405, { error: 'Method not allowed.' })
+  if (path.endsWith('/onboarding')) return listOnboarding(db)
   return path.endsWith('/photographers') ? listPhotographerDispatch(db) : listDispatch(db)
 }
 
@@ -26,6 +27,7 @@ export const config: Config = {
   path: [
     '/api/admin/dispatch',
     '/api/admin/dispatch/photographers',
+    '/api/admin/dispatch/onboarding',
     '/api/admin/dispatch/photographers/:id/availability',
     '/api/admin/dispatch/photographers/:id/line-unlink',
     '/api/admin/dispatch/photographers/:id/line-link',

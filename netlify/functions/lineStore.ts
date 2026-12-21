@@ -3,6 +3,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { lineSettings, realLineApi } from './line.ts'
 import type { Earnings, LineStore } from './lineBot.ts'
 import { lineMessenger } from './lineBot.ts'
+import { markOnboardingSent } from './onboardingTracking.ts'
 import { createOnboardingToken, createPayoutToken } from './payoutOnboarding.ts'
 import { logMessenger, sqlDeps, sqlStore } from './dispatchStore.ts'
 import type { BookingRec, Deps, Messenger } from './dispatchEngine.ts'
@@ -53,6 +54,7 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
     },
     createPayoutToken: (photographerId) => createPayoutToken(db, photographerId),
     createOnboardingToken: (userId) => createOnboardingToken(db, userId),
+    markOnboardingSent: (target, ok) => markOnboardingSent(db, target, ok),
     async unlinkedInfo(userId) {
       const row = rows(await db.sql`SELECT language, submitted_at FROM line_unlinked_users WHERE line_user_id = ${userId}`)[0]
       return { language: row?.language === 'en' ? 'en' : row?.language === 'th' ? 'th' : null, submitted: Boolean(row?.submitted_at) }

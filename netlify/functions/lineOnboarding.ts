@@ -5,6 +5,7 @@ import type { LineApi } from './line.ts'
 import { onboardingMessage } from './lineBot.ts'
 import { localize } from './lineFlex.ts'
 import { sqlLineStore } from './lineStore.ts'
+import { markOnboardingSent } from './onboardingTracking.ts'
 
 type Row = Record<string, unknown>
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[]) : [])
@@ -36,7 +37,7 @@ export type Linked = { ok: true; messaged: boolean } | { ok: false; status: numb
  * and sends the next message, Thai by default: "You're all set" when payout details are on file, otherwise the bank-details card.
  */
 export async function linkLineUser(db: QueryDatabase, line: LineApi | null, userId: string, photographerId: string): Promise<Linked> {
-  const user = rows(await db.sql`SELECT language, payout_encrypted FROM line_unlinked_users WHERE line_user_id = ${userId}`)[0]
+  const user = rows(await db.sql`SELECT language, payout_encrypted, onboarding_sent_at, onboarding_send_ok, form_opened_at, submitted_at FROM line_unlinked_users WHERE line_user_id = ${userId}`)[0]
   const photographer = rows(await db.sql`SELECT id, name FROM photographer_leads WHERE id = ${Number(photographerId)} AND status = 'approved'`)[0]
   if (!user || !photographer) return { ok: false, status: 404, error: 'That LINE user or photographer was not found.' }
   if (rows(await db.sql`SELECT 1 FROM photographer_availability WHERE channel = ${userId}`).length > 0) return { ok: false, status: 409, error: 'That LINE user is already linked.' }
@@ -47,6 +48,12 @@ export async function linkLineUser(db: QueryDatabase, line: LineApi | null, user
   const store = sqlLineStore(db)
   await store.link(photographerId, userId)
   if (language) await store.setLanguage(photographerId, language)
+  // What happened before they were linked (message sent, form opened, form sent) moves with them.
+  await db.sql`
+    UPDATE photographer_availability SET onboarding_sent_at = COALESCE(onboarding_sent_at, ${user.onboarding_sent_at ?? null}::timestamptz), onboarding_send_ok = COALESCE(onboarding_send_ok, ${user.onboarding_send_ok ?? null}::boolean),
+      form_opened_at = COALESCE(form_opened_at, ${user.form_opened_at ?? null}::timestamptz), form_submitted_at = COALESCE(form_submitted_at, ${user.submitted_at ?? null}::timestamptz)
+    WHERE photographer_id = ${Number(photographerId)}
+  `
   if (user.payout_encrypted) {
     await db.sql`
       INSERT INTO photographer_payout_methods (photographer_id, method, details_encrypted, updated_at)
@@ -58,8 +65,10 @@ export async function linkLineUser(db: QueryDatabase, line: LineApi | null, user
   try {
     const person = { id: photographerId, name: text(photographer.name).split(/\s+/)[0] ?? '', language: (language ?? 'th') as 'en' | 'th' }
     await line.push(userId, localize([await onboardingMessage(store, person, siteUrl())], language ?? 'th'))
+    await markOnboardingSent(db, { photographerId }, true)
     return { ok: true, messaged: true }
   } catch (error) {
+    await markOnboardingSent(db, { photographerId }, false)
     console.error(`line link: message failed: ${error instanceof Error ? error.message : 'unknown error'}`)
     return { ok: true, messaged: false }
   }

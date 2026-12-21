@@ -6,6 +6,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import type { LineApi } from './line.ts'
 import { allSetCard, checkingText, localize, text as lineText } from './lineFlex.ts'
 import { json, readJson } from './leadHttp.ts'
+import { markFormOpened, markFormSubmitted } from './onboardingTracking.ts'
 import { encryptText, payoutKey } from './payoutCrypto.ts'
 
 type Row = Record<string, unknown>
@@ -62,13 +63,18 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
     if (!token) return json(404, { error: GONE })
     try {
       const row = rows(await db.sql`
-        SELECT l.name FROM photographer_payout_tokens t JOIN photographer_leads l ON l.id = t.photographer_id
+        SELECT t.photographer_id, l.name FROM photographer_payout_tokens t JOIN photographer_leads l ON l.id = t.photographer_id
         WHERE t.token = ${token} AND t.used_at IS NULL AND t.expires_at > now() AND l.status = 'approved'
       `)[0]
-      if (row) return json(200, { name: firstName(row.name), banks: thaiBanks })
+      if (row) {
+        await markFormOpened(db, { photographerId: text(row.photographer_id) })
+        return json(200, { name: firstName(row.name), banks: thaiBanks })
+      }
       // Not a photographer's link: a new LINE friend's onboarding link.
-      const friend = rows(await db.sql`SELECT 1 FROM line_onboarding_tokens WHERE token = ${token} AND used_at IS NULL AND expires_at > now()`)[0]
-      return friend ? json(200, { onboarding: true, banks: thaiBanks }) : json(410, { error: GONE })
+      const friend = rows(await db.sql`SELECT line_user_id FROM line_onboarding_tokens WHERE token = ${token} AND used_at IS NULL AND expires_at > now()`)[0]
+      if (!friend) return json(410, { error: GONE })
+      await markFormOpened(db, { userId: text(friend.line_user_id) })
+      return json(200, { onboarding: true, banks: thaiBanks })
     } catch (error) {
       console.error(`payout form failed: ${error instanceof Error ? error.message : 'unknown error'}`)
       return json(503, { error: RETRY })
@@ -109,6 +115,7 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
       await db.sql`UPDATE photographer_payout_tokens SET used_at = NULL WHERE token = ${token}`
       throw error
     }
+    await markFormSubmitted(db, String(id))
     // Now the photographer hears that they are linked. Best effort: the details are saved either way.
     try {
       const known = rows(await db.sql`SELECT channel, language FROM photographer_availability WHERE photographer_id = ${id}`)[0]

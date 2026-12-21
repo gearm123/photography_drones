@@ -3,7 +3,7 @@ import type { QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
 import type { LineApi, LineMessage } from '../netlify/functions/line.ts'
 import { autoLink, linkLineUser, suggestMatch } from '../netlify/functions/lineOnboarding.ts'
 import { createOnboardingToken, onboardingPhone, payoutFormApi } from '../netlify/functions/payoutOnboarding.ts'
-import { assignLineUser, confirmLineUser, listUnlinkedLineUsers, sendOnboarding, sendPhotographerOnboarding } from '../netlify/functions/adminDispatchApi.ts'
+import { assignLineUser, confirmLineUser, listOnboarding, listUnlinkedLineUsers, sendOnboarding, sendPhotographerOnboarding } from '../netlify/functions/adminDispatchApi.ts'
 import { decryptText } from '../netlify/functions/payoutCrypto.ts'
 
 const KEY = 'a-long-enough-test-key-123'
@@ -12,13 +12,18 @@ process.env.LINE_CHANNEL_SECRET = 'secret'
 process.env.LINE_CHANNEL_ACCESS_TOKEN = 'token'
 
 type Row = Record<string, unknown>
-const photographers: { id: string; name: string; phone: string; normalized: string | null; status: string }[] = [
-  { id: '1', name: 'Ada Lens', phone: '0811111111', normalized: '+66811111111', status: 'approved' },
+const photographers: { id: string; name: string; phone: string; normalized: string | null; status: string; location?: string }[] = [
+  { id: '1', name: 'Ada Lens', phone: '0811111111', normalized: '+66811111111', status: 'approved', location: 'Koh Samui' },
   { id: '2', name: 'Bo Frame', phone: '+66822222222', normalized: '+66822222222', status: 'approved' },
   { id: '3', name: 'Cy One', phone: '0833333333', normalized: '+66833333333', status: 'approved' },
   { id: '4', name: 'Cy Two', phone: '+66 83 333 3333', normalized: '+66833333333', status: 'approved' },
   { id: '5', name: 'Di Pending', phone: '0844444444', normalized: '+66844444444', status: 'pending' },
+  { id: '6', name: 'Ed Abroad', phone: '+972521234567', normalized: '+972521234567', status: 'approved', location: 'Tel Aviv' },
+  { id: '7', name: 'Eve Offline', phone: '0855555555', normalized: '+66855555555', status: 'approved', location: 'Phuket' },
 ]
+const availableIds = new Set<string>()
+const track = new Map<string, { sentAt?: boolean; ok?: boolean; opened?: boolean; submitted?: boolean }>()
+const userTrack = new Map<string, { sentOk?: boolean; opened?: boolean }>()
 const channels = new Map<string, string>()
 const languages = new Map<string, string>()
 const methods = new Map<string, string>()
@@ -32,9 +37,25 @@ const db: QueryDatabase = {
     if (t.includes('DELETE FROM line_onboarding_tokens')) { for (const [k, x] of tokens) if (x.user === v[0] && !x.used) tokens.delete(k); return [] }
     if (t.includes('INSERT INTO line_onboarding_tokens')) { tokens.set(String(v[0]), { user: String(v[1]), used: false }); return [] }
     if (t.includes('FROM photographer_payout_tokens')) return []
-    if (t.includes('SELECT 1 FROM line_onboarding_tokens WHERE token')) {
+    if (t.includes('FROM line_onboarding_tokens WHERE token') && !t.includes('UPDATE')) {
       const x = tokens.get(String(v[0]))
-      return x && (!t.includes('used_at IS NULL') || !x.used) ? [{}] : []
+      return x && (!t.includes('used_at IS NULL') || !x.used) ? [{ line_user_id: x.user }] : []
+    }
+    if (t.includes('INSERT INTO photographer_availability (photographer_id, onboarding_sent_at')) { track.set(String(v[0]), { ...track.get(String(v[0])), sentAt: true, ok: v[1] === true }); return [] }
+    if (t.includes('INSERT INTO photographer_availability (photographer_id, form_opened_at')) { track.set(String(v[0]), { ...track.get(String(v[0])), opened: true }); return [] }
+    if (t.includes('INSERT INTO photographer_availability (photographer_id, form_submitted_at')) { track.set(String(v[0]), { ...track.get(String(v[0])), submitted: true }); return [] }
+    if (t.includes('UPDATE photographer_availability SET onboarding_sent_at')) {
+      const [sent, ok, opened, submitted, id] = v
+      const cur = track.get(String(id)) ?? {}
+      track.set(String(id), { sentAt: cur.sentAt || Boolean(sent), ok: cur.ok ?? (ok === null ? undefined : ok === true), opened: cur.opened || Boolean(opened), submitted: cur.submitted || Boolean(submitted) })
+      return []
+    }
+    if (t.includes('UPDATE line_unlinked_users SET onboarding_sent_at')) { userTrack.set(String(v[1]), { ...userTrack.get(String(v[1])), sentOk: v[0] === true }); Object.assign(unlinked.get(String(v[1])) ?? {}, { onboarding_sent_at: new Date(), onboarding_send_ok: v[0] === true }); return [] }
+    if (t.includes('UPDATE line_unlinked_users SET form_opened_at')) { userTrack.set(String(v[0]), { ...userTrack.get(String(v[0])), opened: true }); Object.assign(unlinked.get(String(v[0])) ?? {}, { form_opened_at: new Date() }); return [] }
+    if (t.includes('SELECT count(*) AS n FROM line_unlinked_users')) return [{ n: unlinked.size }]
+    if (t.includes('SELECT photographer_id FROM photographer_payout_methods')) return photographers.filter((p) => methods.get(p.id) === 'bank').map((p) => ({ photographer_id: p.id }))
+    if (t.includes('COALESCE(av.available, false) AS available')) {
+      return photographers.filter((p) => p.status === 'approved').map((p) => ({ id: p.id, name: p.name, location: p.location ?? '', phone: p.phone, phone_normalized: p.normalized, available: availableIds.has(p.id), line_linked: channels.has(p.id), onboarding_sent_at: track.get(p.id)?.sentAt ? new Date() : null, onboarding_send_ok: track.get(p.id)?.ok ?? null, form_opened_at: track.get(p.id)?.opened ? new Date() : null, form_submitted_at: track.get(p.id)?.submitted ? new Date() : null }))
     }
     if (t.includes('UPDATE line_onboarding_tokens SET used_at = now()')) {
       const x = tokens.get(String(v[0]))
@@ -49,7 +70,7 @@ const db: QueryDatabase = {
       Object.assign(u, { entered_name: v[0], entered_phone: v[1], payout_encrypted: v[2], submitted_at: new Date() })
       return [{ language: u.language }]
     }
-    if (t.includes('SELECT language, payout_encrypted FROM line_unlinked_users')) { const u = unlinked.get(String(v[0])); return u ? [{ ...u }] : [] }
+    if (t.includes('SELECT language, payout_encrypted')) { const u = unlinked.get(String(v[0])); return u ? [{ ...u }] : [] }
     if (t.includes('SELECT entered_phone FROM line_unlinked_users')) { const u = unlinked.get(String(v[0])); return u ? [{ ...u }] : [] }
     if (t.includes('FROM line_unlinked_users') && t.includes('display_name')) return [...unlinked.entries()].map(([id, u]) => ({ line_user_id: id, last_seen_at: new Date(), ...u }))
     if (t.includes('SELECT line_user_id, language FROM line_unlinked_users')) {
@@ -114,6 +135,7 @@ assert.match(token, /^[A-Za-z0-9_-]{16,64}$/)
   assert.equal(open.status, 200)
   const info = (await open.json()) as { onboarding?: boolean; banks: string[] }
   assert.ok(info.onboarding && info.banks.includes('Kasikornbank (KBank)'))
+  assert.equal(userTrack.get('UNEW')?.opened, true, 'opening the link is tracked on the LINE user')
   assert.equal((await payoutFormApi(new Request('http://x/api/payout-form?token=nope-nope-nope-nope-nope'), { db, line })).status, 410)
 }
 assert.equal((await form(token, { fullName: 'A' })).status, 400)
@@ -127,6 +149,7 @@ const done = await form(token)
 assert.equal(done.status, 200)
 assert.deepEqual(await done.json(), { ok: true, onboarding: true, linked: true })
 assert.equal(channels.get('1'), 'UNEW', 'linked to Ada without an admin')
+assert.deepEqual(track.get('1'), { sentAt: true, ok: true, opened: true, submitted: true }, 'sent, opened and submitted move onto the photographer')
 assert.equal(languages.get('1'), 'en', 'the language they chose moves with them')
 assert.equal(methods.get('1'), 'bank')
 assert.equal(decryptText(methods.get('enc1')!, KEY).includes('"accountNumber":"123456789 0"'.replace(' ', '')), true, 'payout details moved, encrypted')
@@ -172,7 +195,7 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.equal(byId.UNONE!.suggestion, null)
   assert.equal(byId.USEV!.suggestion, null, 'several matches: manual')
   assert.equal(byId.UTAKEN!.suggestion, null, 'Ada is linked now')
-  assert.deepEqual(list.photographers.map((p) => p.id), ['2', '3', '4'])
+  assert.deepEqual(list.photographers.map((p) => p.id), ['2', '3', '4', '6', '7'])
 
   // A phone that matches one photographer after the fact: Confirm links and moves the details.
   unlinked.get('UNONE')!.entered_phone = '+66822222222'
@@ -206,6 +229,9 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.equal((await linkLineUser(db, line, 'UGONE', '1')).ok, false)
 }
 
+// ---- Tracking of the messages ----
+assert.equal(userTrack.get('UNONE')?.sentOk, undefined)
+
 // ---- Send onboarding ----
 {
   const post = (body: unknown) => new Request('http://x/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -221,6 +247,7 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   const all = (await (await sendOnboarding(post({ all: true }), db)).json()) as { sent: number; failed: number }
   assert.equal(all.failed, 0)
   assert.deepEqual(pushed.map((p) => p.to).sort(), ['UA', 'UB'], 'those who sent the form are skipped')
+  assert.equal(userTrack.get('UA')?.sentOk, true, 'a send is tracked, with whether LINE accepted it')
   assert.equal((await sendOnboarding(post({}), db)).status, 400)
 }
 
@@ -245,6 +272,19 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.deepEqual(await (await sendPhotographerOnboarding(post('4'), db)).json(), { ok: true, sent: 'all-set' })
   assert.ok(last().includes("You're all set! How jobs work") && !THAI.test(last()))
   assert.equal((await sendPhotographerOnboarding(post('99'), db)).status, 404)
+}
+
+// ---- The overview ----
+{
+  availableIds.add('4')
+  methods.delete('3')
+  const view = (await (await listOnboarding(db)).json()) as { counts: Record<string, number>; photographers: { id: string; stage: string; island: string; onboardingSendOk: boolean | null; formOpenedAt: string | null }[] }
+  assert.deepEqual(view.counts, { ready: 1, waitingBank: 1, readyUnavailable: 2, notOnLine: 1, unlinkedWaiting: unlinked.size })
+  assert.deepEqual(view.photographers.map((p) => p.id), ['1', '2', '3', '7', '4'], 'ready but unavailable, then waiting for bank, then not on LINE, then ready; Thailand only')
+  assert.deepEqual(view.photographers.map((p) => p.stage), ['ready_unavailable', 'ready_unavailable', 'waiting_bank', 'not_on_line', 'ready'])
+  assert.equal(view.photographers[0]!.island, 'Koh Samui')
+  assert.equal(view.photographers[0]!.onboardingSendOk, true)
+  assert.notEqual(view.photographers[0]!.formOpenedAt, null)
 }
 
 globalThis.fetch = realFetch

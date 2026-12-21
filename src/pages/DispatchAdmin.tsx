@@ -401,6 +401,9 @@ type UnlinkedUser = {
   enteredPhone: string | null
   submittedAt: string | null
   suggestion: { id: string; name: string } | null
+  onboardingSentAt: string | null
+  onboardingSendOk: boolean | null
+  formOpenedAt: string | null
 }
 
 /** LINE users who added the bot or wrote to it without a valid link: pick the photographer they are. */
@@ -511,6 +514,9 @@ export function UnlinkedLineUsers() {
             ) : (
               <span className="text-muted">{user.language ? 'No form yet' : 'No language chosen yet'}</span>
             )}
+            <span className="text-muted">
+              Sent {when(user.onboardingSentAt) || '–'}{user.onboardingSendOk === false ? ' (LINE refused)' : ''} · opened {when(user.formOpenedAt) || '–'} · submitted {when(user.submittedAt) || '–'}
+            </span>
             {user.suggestion ? (
               <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void confirm(user.userId)}>
                 {busy === user.userId ? 'Linking…' : `Confirm: ${user.suggestion.name}`}
