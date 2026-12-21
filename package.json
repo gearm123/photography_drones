@@ -9,7 +9,7 @@
     "db:migrate": "netlify database migrations apply",
     "build": "tsc -b && tsc -p tsconfig.functions.json --noEmit && vite build && vite build --ssr src/entry-server.tsx --outDir dist-server && node scripts/prerender.mjs",
     "lint": "oxlint",
-    "test:mobile-api": "node --experimental-strip-types scripts/check-mobile-api.ts && node --experimental-strip-types scripts/check-dispatch.ts && node --experimental-strip-types scripts/check-line.ts && node --experimental-strip-types scripts/check-earnings.ts && node --experimental-strip-types scripts/check-payout.ts && node --experimental-strip-types scripts/check-refunds.ts",
+    "test:mobile-api": "node --experimental-strip-types scripts/check-mobile-api.ts && node --experimental-strip-types scripts/check-dispatch.ts && node --experimental-strip-types scripts/check-line.ts && node --experimental-strip-types scripts/check-earnings.ts && node --experimental-strip-types scripts/check-payout.ts && node --experimental-strip-types scripts/check-refunds.ts && node --experimental-strip-types scripts/check-onboarding.ts",
     "preview": "vite preview"
   },
   "dependencies": {

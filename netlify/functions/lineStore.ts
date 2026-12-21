@@ -3,7 +3,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { lineSettings, realLineApi } from './line.ts'
 import type { Earnings, LineStore } from './lineBot.ts'
 import { lineMessenger } from './lineBot.ts'
-import { createPayoutToken } from './payoutOnboarding.ts'
+import { createOnboardingToken, createPayoutToken } from './payoutOnboarding.ts'
 import { logMessenger, sqlDeps, sqlStore } from './dispatchStore.ts'
 import type { BookingRec, Deps, Messenger } from './dispatchEngine.ts'
 
@@ -52,6 +52,14 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
       return rows(await db.sql`SELECT 1 FROM photographer_payout_methods WHERE photographer_id = ${Number(photographerId)} AND method = 'bank'`).length > 0
     },
     createPayoutToken: (photographerId) => createPayoutToken(db, photographerId),
+    createOnboardingToken: (userId) => createOnboardingToken(db, userId),
+    async unlinkedInfo(userId) {
+      const row = rows(await db.sql`SELECT language, submitted_at FROM line_unlinked_users WHERE line_user_id = ${userId}`)[0]
+      return { language: row?.language === 'en' ? 'en' : row?.language === 'th' ? 'th' : null, submitted: Boolean(row?.submitted_at) }
+    },
+    async setUnlinkedLanguage(userId, language) {
+      await db.sql`UPDATE line_unlinked_users SET language = ${language} WHERE line_user_id = ${userId}`
+    },
     async link(photographerId, userId) {
       await db.sql`
         INSERT INTO photographer_availability (photographer_id, channel, updated_at) VALUES (${Number(photographerId)}, ${userId}, now())

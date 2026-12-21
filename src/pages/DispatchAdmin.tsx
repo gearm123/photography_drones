@@ -303,6 +303,19 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
     setBusy(false)
   }
 
+  async function sendOnboarding() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await post(`/api/admin/dispatch/photographers/${id}/send-onboarding`, {})
+      setNotice(data.sent === 'all-set' ? 'Sent the "You\'re all set" card in LINE.' : 'Sent the bank-details card in LINE.')
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The onboarding could not be sent.')
+    }
+    setBusy(false)
+  }
+
   async function copyLink() {
     setBusy(true)
     setError('')
@@ -343,6 +356,9 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
             ) : null}{' '}
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void copyLink()}>
               Copy LINE link
+            </button>{' '}
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => void sendOnboarding()}>
+              Send onboarding
             </button>
           </p>
           <p className="mt-2">
@@ -376,7 +392,16 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
   )
 }
 
-type UnlinkedUser = { userId: string; displayName: string | null; seenAt: string | null }
+type UnlinkedUser = {
+  userId: string
+  displayName: string | null
+  seenAt: string | null
+  language: string | null
+  enteredName: string | null
+  enteredPhone: string | null
+  submittedAt: string | null
+  suggestion: { id: string; name: string } | null
+}
 
 /** LINE users who added the bot or wrote to it without a valid link: pick the photographer they are. */
 export function UnlinkedLineUsers() {
@@ -417,6 +442,33 @@ export function UnlinkedLineUsers() {
     setBusy('')
   }
 
+  async function confirm(userId: string) {
+    setBusy(userId)
+    setError('')
+    let failed = ''
+    try {
+      await post('/api/admin/dispatch/line-confirm', { userId })
+    } catch (problem) {
+      failed = problem instanceof Error ? problem.message : 'The confirmation failed.'
+    }
+    await load()
+    if (failed) setError(failed)
+    setBusy('')
+  }
+
+  async function onboard(body: { userId: string } | { all: true }) {
+    setBusy('userId' in body ? `onboard:${body.userId}` : 'onboard:all')
+    setError('')
+    setMenuResult(null)
+    try {
+      const data = await post('/api/admin/dispatch/line-onboard', body)
+      setMenuResult({ ok: Number(data.failed) === 0, text: `Onboarding sent to ${String(data.sent)}${Number(data.failed) ? `, ${String(data.failed)} failed` : ''}.` })
+    } catch (problem) {
+      setMenuResult({ ok: false, text: problem instanceof Error ? problem.message : 'The onboarding could not be sent.' })
+    }
+    setBusy('')
+  }
+
   async function setUpMenu() {
     setBusy('menu')
     setMenuResult(null)
@@ -433,9 +485,14 @@ export function UnlinkedLineUsers() {
     <section className="mb-10 rounded-2xl border border-line p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">Unlinked LINE users</h3>
-        <button type="button" className={buttonClass} disabled={busy === 'menu'} onClick={() => void setUpMenu()}>
-          {busy === 'menu' ? 'Setting up…' : 'Set up LINE menu'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={buttonClass} disabled={Boolean(busy) || users.length === 0} onClick={() => void onboard({ all: true })}>
+            {busy === 'onboard:all' ? 'Sending…' : 'Send onboarding to all'}
+          </button>
+          <button type="button" className={buttonClass} disabled={busy === 'menu'} onClick={() => void setUpMenu()}>
+            {busy === 'menu' ? 'Setting up…' : 'Set up LINE menu'}
+          </button>
+        </div>
       </div>
       {menuResult ? (
         <p role={menuResult.ok ? 'status' : 'alert'} className={`mt-2 break-words ${menuResult.ok ? 'text-muted' : 'text-clay'}`}>{menuResult.text}</p>
@@ -447,6 +504,18 @@ export function UnlinkedLineUsers() {
           <li key={user.userId} className="flex flex-wrap items-center gap-2">
             <span className="min-w-40 font-medium">{user.displayName ?? 'Unknown name'}</span>
             <span className="text-muted">{when(user.seenAt)}</span>
+            {user.submittedAt ? (
+              <span>
+                Entered: <strong>{user.enteredName}</strong> · {user.enteredPhone}
+              </span>
+            ) : (
+              <span className="text-muted">{user.language ? 'No form yet' : 'No language chosen yet'}</span>
+            )}
+            {user.suggestion ? (
+              <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void confirm(user.userId)}>
+                {busy === user.userId ? 'Linking…' : `Confirm: ${user.suggestion.name}`}
+              </button>
+            ) : null}
             <select
               aria-label={`Photographer for ${user.displayName ?? user.userId}`}
               className="min-h-10 rounded-full border border-line bg-white px-3"
@@ -460,6 +529,9 @@ export function UnlinkedLineUsers() {
             </select>
             <button type="button" className={buttonClass} disabled={!picked[user.userId] || busy === user.userId} onClick={() => void assign(user.userId)}>
               Assign
+            </button>
+            <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void onboard({ userId: user.userId })}>
+              {busy === `onboard:${user.userId}` ? 'Sending…' : 'Send onboarding'}
             </button>
           </li>
         ))}

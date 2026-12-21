@@ -259,6 +259,20 @@ export function bankDetailsCard(name: string, link: string): LineMessage {
   )
 }
 
+/** The first card for anyone new on LINE: add their details (name, phone, bank). The button opens their personal form link. */
+export function welcomeCard(link: string): LineMessage {
+  const title = both('Welcome to Tripframe!', 'ยินดีต้อนรับสู่ Tripframe!')
+  const line = both('Add your details and bank account to start receiving jobs. Takes 1 minute.', 'กรอกข้อมูลและบัญชีธนาคารเพื่อเริ่มรับงาน ใช้เวลา 1 นาที')
+  return flex(
+    both(`Welcome to Tripframe! Add your details and bank account to start receiving jobs: ${link}`, `ยินดีต้อนรับสู่ Tripframe! กรอกข้อมูลและบัญชีธนาคารเพื่อเริ่มรับงาน: ${link}`),
+    bubble(title, [['', line]], [{ label: 'Add my details', primary: true, action: { type: 'uri', label: both('Add my details', 'กรอกข้อมูลของฉัน'), uri: link } }]),
+  )
+}
+
+/** After the onboarding form is sent: we check the account, then an admin links them. */
+export const checkingText = (name: string) =>
+  both(`Thanks, ${name}! We're checking your account. You'll get a message here as soon as you can start receiving jobs.`, `ขอบคุณครับ คุณ${name}! เรากำลังตรวจสอบบัญชีของคุณ คุณจะได้รับข้อความที่นี่ทันทีเมื่อเริ่มรับงานได้`)
+
 /** After the payout form is saved: one card that says they are linked and how jobs work. */
 export function allSetCard(): LineMessage {
   const lines = [

@@ -5,7 +5,7 @@ import {
   type BookingRec, type Candidate, type Deps, type Messenger,
 } from './dispatchEngine.ts'
 import { lineSignatureIsValid, type LineApi, type LineMessage } from './line.ts'
-import { allSetCard, bankDetailsCard, both, completeCard, jobFlex, localize, noShowCard, offerFlex, sessionCard, sessionReminder, shareLocationReply, text, withQuickReply, type Lang, type Pay } from './lineFlex.ts'
+import { allSetCard, bankDetailsCard, both, completeCard, jobFlex, localize, noShowCard, offerFlex, sessionCard, sessionReminder, shareLocationReply, text, welcomeCard, withQuickReply, type Lang, type Pay } from './lineFlex.ts'
 
 /** `language` is 'th' unless they chose English; 'both' only appears in tests. */
 export type Person = { id: string; name: string; language: Lang }
@@ -30,6 +30,11 @@ export type LineStore = {
   payoutComplete(photographerId: string): Promise<boolean>
   /** A new single-use link token (7 days) for the payout form. Older unused ones stop working. */
   createPayoutToken(photographerId: string): Promise<string>
+  /** What we know about a LINE user who is not linked: the language they chose and whether they sent the form. */
+  unlinkedInfo(userId: string): Promise<{ language: 'en' | 'th' | null; submitted: boolean }>
+  setUnlinkedLanguage(userId: string, language: 'en' | 'th'): Promise<void>
+  /** A new single-use form link token (7 days) for the onboarding form of this LINE user. */
+  createOnboardingToken(userId: string): Promise<string>
   /** Links the LINE user to the photographer and drops them from the unlinked list. */
   link(photographerId: string, userId: string): Promise<void>
   /** Notes a LINE user that is not linked to any photographer yet. */
@@ -147,10 +152,6 @@ export async function handleLineWebhook(req: Request, ctx: BotContext): Promise<
   return new Response('ok', { status: 200 })
 }
 
-const WELCOME = both(
-  'Welcome to Tripframe! If you applied as a photographer, open the personal link we sent you — or wait, we\'ll link your account soon.',
-  'ยินดีต้อนรับสู่ Tripframe หากคุณสมัครเป็นช่างภาพ โปรดเปิดลิงก์ส่วนตัวที่เราส่งให้ หรือรอสักครู่ เราจะเชื่อมต่อบัญชีให้คุณ',
-)
 export const payoutLink = (siteUrl: string, token: string) => `${siteUrl.replace(/\/+$/, '')}/payout-details/?token=${encodeURIComponent(token)}`
 
 /** Asks the photographer to pick Thai or English. Shown in both languages, because their language is not set yet. */
@@ -184,7 +185,18 @@ async function handleEvent(ctx: BotContext, event: LineEvent): Promise<LineMessa
     const owner = token ? await ctx.store.redeemLinkToken(token) : null
     if (owner) {
       await ctx.store.link(owner.id, userId)
-      return [languageChooser(true)]
+      // No language step: Thai by default, straight to the bank-details card (or "all set" when details are on file).
+      return [await onboardingMessage(ctx.store, owner, ctx.siteUrl)]
+    }
+    // An old language button still works for someone who is not linked yet.
+    if (event.type === 'postback') {
+      const data = new URLSearchParams(event.postback?.data ?? '')
+      if (data.get('a') === 'lang') {
+        const language = data.get('l') === 'en' ? 'en' : 'th'
+        await ctx.store.rememberUnlinked(userId, null)
+        await ctx.store.setUnlinkedLanguage(userId, language)
+        return unlinked(ctx, userId)
+      }
     }
     return unlinked(ctx, userId)
   }
@@ -197,12 +209,21 @@ async function handleEvent(ctx: BotContext, event: LineEvent): Promise<LineMessa
   return []
 }
 
-/** Someone without a valid link token: keep them for the admin to assign, and welcome them. */
+/** The welcome card with a fresh personal form link, in the person's language (both languages until they choose). */
+export async function welcomeMessages(store: Pick<LineStore, 'createOnboardingToken'>, userId: string, language: 'en' | 'th' | null, siteUrl: string): Promise<LineMessage[]> {
+  return localize([welcomeCard(payoutLink(siteUrl, await store.createOnboardingToken(userId)))], language ?? 'th')
+}
+
+/** Anyone who is not linked and has no valid link token: keep them for the admin, send the welcome card (Thai by default) with their form link. */
 async function unlinked(ctx: BotContext, userId: string): Promise<LineMessage[]> {
   const name = await ctx.line.profile?.(userId).catch(() => null)
   await ctx.store.rememberUnlinked(userId, name ?? null)
-  return [text(WELCOME)]
+  const info = await ctx.store.unlinkedInfo(userId)
+  // Already sent the form: no new link, just the reassurance.
+  if (info.submitted) return localize([text(both("We're checking your account. You'll get a message here as soon as you can start receiving jobs.", 'เรากำลังตรวจสอบบัญชีของคุณ คุณจะได้รับข้อความที่นี่ทันทีเมื่อเริ่มรับงานได้'))], info.language ?? 'th')
+  return welcomeMessages(ctx.store, userId, info.language, ctx.siteUrl)
 }
+
 
 const MENU: Record<string, string> = {
   available: 'available', online: 'available', ว่าง: 'available',

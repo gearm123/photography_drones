@@ -8,7 +8,8 @@ import {
 import { configuredDeps, sqlLineStore } from './lineStore.ts'
 import { publishRichMenu } from './lineRichMenu.ts'
 import { lineSettings, realLineApi } from './line.ts'
-import { languageChooser, payoutLink } from './lineBot.ts'
+import { onboardingMessage, payoutLink, welcomeMessages } from './lineBot.ts'
+import { linkLineUser, suggestMatch, unlinkedPhotographers } from './lineOnboarding.ts'
 import { bankDetailsCard, localize } from './lineFlex.ts'
 import { createPayoutToken } from './payoutOnboarding.ts'
 import { decryptText, payoutKey } from './payoutCrypto.ts'
@@ -244,24 +245,37 @@ export async function createLineLink(req: Request, db: QueryDatabase): Promise<R
   }
 }
 
-/** LINE users who added the bot without a valid link, and the approved photographers that have no LINE account yet. */
+/** LINE users who added the bot without a valid link (with what they entered in the form and a suggested match), and the approved photographers that have no LINE account yet. */
 export async function listUnlinkedLineUsers(db: QueryDatabase): Promise<Response> {
   try {
-    const users = rows(await db.sql`SELECT line_user_id, display_name, last_seen_at FROM line_unlinked_users ORDER BY last_seen_at DESC LIMIT 100`)
-    const photographers = rows(await db.sql`
-      SELECT l.id, l.name FROM photographer_leads l LEFT JOIN photographer_availability av ON av.photographer_id = l.id
-      WHERE l.status = 'approved' AND av.channel IS NULL ORDER BY l.name
+    const users = rows(await db.sql`
+      SELECT line_user_id, display_name, last_seen_at, language, entered_name, entered_phone, submitted_at FROM line_unlinked_users ORDER BY last_seen_at DESC LIMIT 100
     `)
+    const photographers = await unlinkedPhotographers(db)
     return json(200, {
-      users: users.map((row) => ({ userId: text(row.line_user_id), displayName: row.display_name == null ? null : text(row.display_name), seenAt: iso(row.last_seen_at) })),
-      photographers: photographers.map((row) => ({ id: text(row.id), name: text(row.name) })),
+      users: users.map((row) => ({
+        userId: text(row.line_user_id),
+        displayName: row.display_name == null ? null : text(row.display_name),
+        seenAt: iso(row.last_seen_at),
+        language: row.language == null ? null : text(row.language),
+        enteredName: row.entered_name == null ? null : text(row.entered_name),
+        enteredPhone: row.entered_phone == null ? null : text(row.entered_phone),
+        submittedAt: iso(row.submitted_at),
+        suggestion: suggestMatch(row.entered_phone == null ? null : text(row.entered_phone), photographers),
+      })),
+      photographers: photographers.map((item) => ({ id: item.id, name: item.name })),
     })
   } catch (error) {
     return saveFailed('unlinked line users', error)
   }
 }
 
-/** Links an unlinked LINE user to a photographer chosen by the admin. */
+const lineApiNow = () => {
+  const line = lineSettings()
+  return line ? realLineApi(line.token) : null
+}
+
+/** Links an unlinked LINE user to a photographer chosen by the admin (or confirmed from the suggestion). */
 export async function assignLineUser(req: Request, db: QueryDatabase): Promise<Response> {
   const parsed = await readJson(req)
   if (!parsed.ok) return parsed.response
@@ -270,27 +284,85 @@ export async function assignLineUser(req: Request, db: QueryDatabase): Promise<R
     return json(400, { error: 'Send { userId, photographerId }.' })
   }
   try {
-    const known = rows(await db.sql`SELECT 1 FROM line_unlinked_users WHERE line_user_id = ${userId}`)
-    const approved = rows(await db.sql`SELECT id FROM photographer_leads WHERE id = ${Number(photographerId)} AND status = 'approved'`)
-    if (known.length === 0 || approved.length === 0) return json(404, { error: 'That LINE user or photographer was not found.' })
-    const taken = rows(await db.sql`SELECT 1 FROM photographer_availability WHERE channel = ${userId}`)
-    if (taken.length > 0) return json(409, { error: 'That LINE user is already linked.' })
-    const store = sqlLineStore(db)
-    await store.link(photographerId, userId)
-    // The first message they get asks for their language; the payout card follows their choice. Best effort.
-    let messaged = false
-    const line = lineSettings()
-    if (line) {
-      try {
-        await realLineApi(line.token).push(userId, [languageChooser(true)])
-        messaged = true
-      } catch (error) {
-        console.error(`line assign: welcome message failed: ${error instanceof Error ? error.message : 'unknown error'}`)
-      }
-    }
-    return json(200, { ok: true, messaged })
+    const result = await linkLineUser(db, lineApiNow(), userId, photographerId)
+    return result.ok ? json(200, { ok: true, messaged: result.messaged }) : json(result.status, { error: result.error })
   } catch (error) {
     return saveFailed('line assign', error)
+  }
+}
+
+/** The one-click Confirm: links the user to the photographer whose phone matches what they entered. Re-checked here, not trusted from the page. */
+export async function confirmLineUser(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const { userId } = parsed.body
+  if (typeof userId !== 'string' || !userId) return json(400, { error: 'Send { userId }.' })
+  try {
+    const user = rows(await db.sql`SELECT entered_phone FROM line_unlinked_users WHERE line_user_id = ${userId}`)[0]
+    const match = suggestMatch(user?.entered_phone == null ? null : text(user.entered_phone), await unlinkedPhotographers(db))
+    if (!match) return json(409, { error: 'No single photographer matches this phone any more. Choose one from the list.' })
+    const result = await linkLineUser(db, lineApiNow(), userId, match.id)
+    return result.ok ? json(200, { ok: true, messaged: result.messaged }) : json(result.status, { error: result.error })
+  } catch (error) {
+    return saveFailed('line confirm', error)
+  }
+}
+
+/** Sends the onboarding to one unlinked user, or to everyone who has not sent the form yet: the Thai welcome card with their form link. */
+export async function sendOnboarding(req: Request, db: QueryDatabase): Promise<Response> {
+  const parsed = await readJson(req)
+  if (!parsed.ok) return parsed.response
+  const line = lineApiNow()
+  if (!line) return json(503, { error: 'LINE is not configured.' })
+  const one = typeof parsed.body.userId === 'string' ? parsed.body.userId : ''
+  if (!one && parsed.body.all !== true) return json(400, { error: 'Send { userId } or { all: true }.' })
+  try {
+    const targets = rows(await db.sql`
+      SELECT line_user_id, language FROM line_unlinked_users
+      WHERE ${one} <> '' AND line_user_id = ${one} OR (${one} = '' AND submitted_at IS NULL)
+      ORDER BY last_seen_at DESC LIMIT 200
+    `)
+    const store = sqlLineStore(db)
+    let sent = 0
+    let failed = 0
+    for (const target of targets) {
+      const userId = text(target.line_user_id)
+      const language = target.language === 'en' ? 'en' : target.language === 'th' ? 'th' : null
+      try {
+        const card = await welcomeMessages(store, userId, language, siteUrl())
+        await line.push(userId, card)
+        sent += 1
+      } catch (error) {
+        failed += 1
+        console.error(`line onboarding failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+      }
+    }
+    return json(200, { ok: true, sent, failed })
+  } catch (error) {
+    return saveFailed('line onboarding', error)
+  }
+}
+
+/** Sends (or re-sends) the onboarding to a photographer on LINE: the bank-details card if payout details are missing, otherwise "You're all set". */
+export async function sendPhotographerOnboarding(req: Request, db: QueryDatabase): Promise<Response> {
+  const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
+  if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Photographer not found.' })
+  const line = lineApiNow()
+  if (!line) return json(503, { error: 'LINE is not configured.' })
+  try {
+    const found = rows(await db.sql`
+      SELECT l.name, av.channel, av.language FROM photographer_leads l LEFT JOIN photographer_availability av ON av.photographer_id = l.id
+      WHERE l.id = ${Number(id)} AND l.status = 'approved'
+    `)[0]
+    if (!found) return json(404, { error: 'Only an approved photographer can get the onboarding.' })
+    if (!found.channel) return json(409, { error: 'Not on LINE yet — send them the add-friend link.' })
+    const language = found.language === 'en' ? 'en' : 'th'
+    const person = { id, name: text(found.name).split(/\s+/)[0] ?? '', language } as const
+    const card = await onboardingMessage(sqlLineStore(db), person, siteUrl())
+    await line.push(text(found.channel), localize([card], language))
+    return json(200, { ok: true, sent: (await sqlLineStore(db).payoutComplete(id)) ? 'all-set' : 'bank-details' })
+  } catch (error) {
+    return saveFailed('photographer onboarding', error)
   }
 }
 

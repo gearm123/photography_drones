@@ -18,6 +18,7 @@
       input, select { box-sizing: border-box; width: 100%; min-height: 3rem; margin-top: 0.35rem; padding: 0 0.9rem; border: 1px solid #ddd4c6; border-radius: 0.9rem; background: #fff; font: inherit; }
       button { width: 100%; min-height: 3rem; margin-top: 1.5rem; border: 0; border-radius: 999px; background: #14564f; color: #fffcf8; font: 500 1rem "Segoe UI", system-ui, sans-serif; cursor: pointer; }
       button:disabled { opacity: 0.6; }
+      .phone { display: flex; gap: 0.5rem; } .phone input:first-child { width: 5rem; flex: none; }
       .weekly { margin-top: 1.25rem; padding: 0.75rem 1rem; border-radius: 0.9rem; background: #eef4f1; font-size: 0.95rem; }
       .error { color: #9c3d24; }
       [hidden] { display: none !important; }
@@ -30,7 +31,14 @@
       <p id="message" role="status">Loading… / กำลังโหลด…</p>
       <form id="form" class="card" hidden novalidate>
         <p id="hello"></p>
-        <label>Account holder name · ชื่อเจ้าของบัญชี<input id="accountName" autocomplete="name" maxlength="80" required /></label>
+        <div id="friend" hidden>
+          <label>Full name (as on your bank account) · ชื่อ-นามสกุล (ตามบัญชีธนาคาร)<input id="fullName" autocomplete="name" maxlength="80" /></label>
+          <label>Phone number you applied with · เบอร์โทรที่ใช้สมัคร
+            <small>With country code, default +66 · พร้อมรหัสประเทศ ค่าเริ่มต้น +66</small>
+            <span class="phone"><input id="countryCode" inputmode="tel" value="+66" maxlength="5" aria-label="Country code · รหัสประเทศ" /><input id="phone" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="812345678" /></span>
+          </label>
+        </div>
+        <label id="holder">Account holder name · ชื่อเจ้าของบัญชี<input id="accountName" autocomplete="name" maxlength="80" required /></label>
         <label>Thai bank · ธนาคารไทย<select id="bankName" required></select></label>
         <label>Bank account number · เลขที่บัญชีธนาคาร
           <small>10 to 15 digits · 10-15 หลัก</small>
@@ -50,6 +58,7 @@
       const token = new URLSearchParams(location.search).get('token') || ''
       const $ = (id) => document.getElementById(id)
       const message = $('message')
+      let onboarding = false
       const form = $('form')
       const show = (text) => { message.textContent = text; message.hidden = false }
       async function load() {
@@ -59,7 +68,13 @@
           show((data && data.error) || 'Could not load this page. Please try again. / โหลดหน้านี้ไม่ได้ กรุณาลองอีกครั้ง')
           return
         }
-        $('hello').textContent = 'Hi ' + data.name + ' / สวัสดี ' + data.name
+        onboarding = Boolean(data.onboarding)
+        $('hello').textContent = onboarding ? 'Welcome to Tripframe! / ยินดีต้อนรับสู่ Tripframe!' : 'Hi ' + data.name + ' / สวัสดี ' + data.name
+        $('friend').hidden = !onboarding
+        $('holder').hidden = onboarding
+        $('accountName').required = !onboarding
+        $('fullName').required = onboarding
+        $('phone').required = onboarding
         $('bankName').replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Choose your bank · เลือกธนาคาร' }), ...data.banks.map((bank) => Object.assign(document.createElement('option'), { value: bank, textContent: bank })))
         message.hidden = true
         form.hidden = false
@@ -71,12 +86,12 @@
         const response = await fetch('/api/payout-form', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, accountName: $('accountName').value, bankName: $('bankName').value, accountNumber: $('accountNumber').value, promptPay: $('promptPay').value }),
+          body: JSON.stringify({ token, accountName: $('accountName').value, fullName: $('fullName').value, countryCode: $('countryCode').value, phone: $('phone').value, bankName: $('bankName').value, accountNumber: $('accountNumber').value, promptPay: $('promptPay').value }),
         }).catch(() => null)
         const data = response ? await response.json().catch(() => null) : null
         if (response && response.ok) {
           form.hidden = true
-          show('Saved. You are all set — check LINE. / บันทึกแล้ว เรียบร้อย ดูข้อความใน LINE ได้เลย')
+          show(onboarding ? 'Thanks! We are checking your account — you will get a message in LINE. / ขอบคุณ! เรากำลังตรวจสอบบัญชีของคุณ คุณจะได้รับข้อความใน LINE' : 'Saved. You are all set — check LINE. / บันทึกแล้ว เรียบร้อย ดูข้อความใน LINE ได้เลย')
           return
         }
         $('error').textContent = (data && data.error) || 'Could not save. Please try again. / บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง'

@@ -104,6 +104,9 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
   const reminded: string[] = []
   const sessionReminded: string[] = []
   const noShowPrompted: string[] = []
+  const unlinkedLanguage = new Map<string, 'en' | 'th'>()
+  const unlinkedSubmitted = new Set<string>()
+  const onboardingTokens: string[] = []
   const tokens = new Map<string, { id: string; used: boolean }>([['tok-ada-0123456789abc', { id: '1', used: false }]])
   const unlinkedUsers = new Map<string, string | null>()
   const payoutDone = new Set<string>()
@@ -115,7 +118,10 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     async redeemLinkToken(token) { const hit = tokens.get(token); if (!hit || hit.used) return null; hit.used = true; const p = people.find((x) => x.id === hit.id)!; return { id: p.id, name: p.name, language: p.language } },
     async payoutComplete(id) { return payoutDone.has(id) },
     async createPayoutToken(id) { const t = `payout-token-${id}-0123456789`; payoutTokens.push(t); return t },
-    async link(id, user) { people.find((p) => p.id === id)!.user = user; unlinkedUsers.delete(user) },
+    async link(id, user) { people.find((p) => p.id === id)!.user = user; unlinkedUsers.delete(user); unlinkedLanguage.delete(user) },
+    async unlinkedInfo(user) { return { language: unlinkedLanguage.get(user) ?? null, submitted: unlinkedSubmitted.has(user) } },
+    async setUnlinkedLanguage(user, language) { unlinkedLanguage.set(user, language) },
+    async createOnboardingToken(user) { const t = `onb-token-${user}-${onboardingTokens.length + 1}-0123456789`; onboardingTokens.push(t); return t },
     async rememberUnlinked(user, name) { unlinkedUsers.set(user, name) },
     async unlink(id) { people.find((p) => p.id === id)!.user = null },
     async setAvailable(id, value) { available.set(id, value) },
@@ -141,7 +147,7 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
     },
     async markNoShowPrompted(id) { noShowPrompted.push(id) },
   }
-  return { store, available, state, reminded, tokens, unlinkedUsers, payoutDone, payoutTokens }
+  return { store, available, state, reminded, tokens, unlinkedUsers, unlinkedLanguage, unlinkedSubmitted, onboardingTokens, payoutDone, payoutTokens }
 }
 
 const sign = (body: string) => createHmac('sha256', SECRET).update(body).digest('base64')
@@ -211,29 +217,49 @@ const ctx: BotContext = { secret: SECRET, line: lineApi, store: lineStore.store,
 assert.equal((await send(ctx, [], 'bad-signature')).status, 401)
 
 // Linking with a personal link token. There is no phone-number linking.
-const WELCOME_EN = "Welcome to Tripframe! If you applied as a photographer, open the personal link we sent you — or wait, we'll link your account soon."
+// Anyone new gets the welcome card with their personal form link at once, in Thai: there is no language step.
+people[0]!.language = 'th'
 await send(ctx, [{ type: 'follow', source: user('UADA') }])
-assert.ok(lastReply().includes(WELCOME_EN) && lastReply().includes('ยินดีต้อนรับสู่ Tripframe หากคุณสมัครเป็นช่างภาพ'))
-assert.ok(!/menu/i.test(lastReply()))
 assert.equal(lineStore.unlinkedUsers.get('UADA'), 'Name of UADA', 'a follower is kept with their display name')
+assert.equal(lastReply().includes('a=lang'), false, 'no language choice')
+{
+  const card = JSON.parse(lastReply())[0][0]
+  const url = 'https://example.test/payout-details/?token=onb-token-UADA-1-0123456789'
+  assert.equal(card.type, 'flex')
+  assert.ok(card.altText.includes('ยินดีต้อนรับสู่ Tripframe!') && card.altText.includes(url), 'plain-text alt text with the link')
+  const cardText = JSON.stringify(card)
+  for (const line of ['ยินดีต้อนรับสู่ Tripframe!', 'กรอกข้อมูลและบัญชีธนาคารเพื่อเริ่มรับงาน ใช้เวลา 1 นาที', 'กรอกข้อมูลของฉัน']) assert.ok(cardText.includes(line), line)
+  assert.ok(cardText.includes(`"uri":"${url}"`) && !/Welcome|Add my details/.test(cardText), 'Thai only, the button opens their personal link')
+}
 await send(ctx, [saysText('UADA', '081-111-1111')])
-assert.equal(people[0]!.user, null, 'a phone number no longer links')
-assert.ok(lastReply().includes(WELCOME_EN))
+assert.equal(people[0]!.user, null, 'a phone number does not link')
+assert.ok(lastReply().includes('onb-token-UADA-2-0123456789') && lastReply().includes('กรอกข้อมูลของฉัน'), 'any message sends the card again, with a fresh link')
 await send(ctx, [saysText('UADA', 'LINK not-a-real-token-0123456')])
 assert.equal(people[0]!.user, null, 'an unknown token does not link')
 await send(ctx, [saysText('UNONAME', 'hello')])
 assert.equal(lineStore.unlinkedUsers.get('UNONAME'), null)
+assert.ok(lastReply().includes('กรอกข้อมูลของฉัน') && !lastReply().includes('Add my details'), 'Thai by default')
+await send(ctx, [tap('UNONAME', 'a=lang&l=en&o=1')])
+{
+  const card = lastReply()
+  assert.ok(card.includes('Welcome to Tripframe!') && card.includes('Add your details and bank account to start receiving jobs. Takes 1 minute.') && card.includes('Add my details'))
+  assert.equal(THAI.test(card), false, 'English only')
+}
+lineStore.unlinkedUsers.delete('UNONAME')
+lineStore.unlinkedLanguage.delete('UNONAME')
+lineStore.unlinkedSubmitted.add('UADA')
+await send(ctx, [saysText('UADA', 'hi')])
+assert.ok(lastReply().includes('เรากำลังตรวจสอบบัญชีของคุณ'), 'after the form: only the waiting message')
+lineStore.unlinkedSubmitted.delete('UADA')
 await send(ctx, [saysText('UADA', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA')
-// The first message asks for their language (quick replies, both languages); the bank card follows their choice.
-assert.equal(JSON.parse(lastReply())[0][0].text, 'Welcome to Tripframe! Choose your language / เลือกภาษา')
-assert.ok(lastReply().includes('"label":"ไทย"') && lastReply().includes('"label":"English"') && lastReply().includes('a=lang&l=th&o=1') && lastReply().includes('a=lang&l=en&o=1'))
-assert.deepEqual(lineStore.payoutTokens, [], 'no payout link before the language is chosen')
-await send(ctx, [tap('UADA', 'a=lang&l=en&o=1')])
-assert.equal(people[0]!.language, 'en')
+// Linking goes straight to the bank-details card in Thai: no language step.
+assert.equal(lastReply().includes('a=lang'), false)
+assert.deepEqual(lineStore.payoutTokens, ['payout-token-1-0123456789'])
+assert.ok(lastReply().includes('ยินดีต้อนรับสู่ Tripframe คุณAda!') && lastReply().includes('เพิ่มบัญชีธนาคาร') && !lastReply().includes('Add bank details'), 'Thai card')
 const payoutUrl = 'https://example.test/payout-details/?token=payout-token-1-0123456789'
 {
-  const card = JSON.parse(lastReply())[0][0]
+  const card = localize([bankDetailsCard('Ada', payoutUrl)], 'en')[0] as { type: string; altText: string }
   assert.equal(card.type, 'flex')
   assert.ok(card.altText.includes('Welcome to Tripframe, Ada!') && card.altText.includes(payoutUrl), 'plain-text alt text')
   const cardText = JSON.stringify(card)
@@ -243,7 +269,6 @@ const payoutUrl = 'https://example.test/payout-details/?token=payout-token-1-012
   for (const line of ['ยินดีต้อนรับสู่ Tripframe คุณAda!', 'เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน ใช้เวลา 1 นาที', '💰 จ่ายทุกวันจันทร์ · หลังงานเสร็จ 2 วัน', '🔒 ข้อมูลถูกเข้ารหัส ใช้เพื่อจ่ายเงินให้คุณเท่านั้น', 'เพิ่มบัญชีธนาคาร']) assert.ok(thai.includes(line), line)
   for (const english of ['Welcome to Tripframe,', 'Add bank details', 'Paid every Monday', 'Stored encrypted', 'Takes 1 minute']) assert.ok(!thai.includes(english), `Thai only: ${english}`)
 }
-assert.deepEqual(lineStore.payoutTokens, ['payout-token-1-0123456789'])
 assert.ok(!lineStore.unlinkedUsers.has('UADA'), 'linking removes them from the unlinked list')
 await send(ctx, [saysText('UOTHER2', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA', 'a used token cannot link a second account')

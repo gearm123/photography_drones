@@ -1,9 +1,10 @@
 // The photographer's payout details form: a single-use link (7 days) sent in LINE, saved encrypted like the admin's payout methods.
 import { randomBytes } from 'node:crypto'
 import { checkPayoutForm, thaiBanks } from '../../src/lib/earnings.ts'
+import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import type { LineApi } from './line.ts'
-import { allSetCard, localize } from './lineFlex.ts'
+import { allSetCard, checkingText, localize, text as lineText } from './lineFlex.ts'
 import { json, readJson } from './leadHttp.ts'
 import { encryptText, payoutKey } from './payoutCrypto.ts'
 
@@ -22,11 +23,36 @@ export async function createPayoutToken(db: QueryDatabase, photographerId: strin
   return token
 }
 
+/** A single-use form link (7 days) for a LINE user who is not linked yet. The user must already be in line_unlinked_users. */
+export async function createOnboardingToken(db: QueryDatabase, lineUserId: string): Promise<string> {
+  const token = randomBytes(18).toString('base64url')
+  await db.sql`DELETE FROM line_onboarding_tokens WHERE line_user_id = ${lineUserId} AND used_at IS NULL`
+  await db.sql`INSERT INTO line_onboarding_tokens (token, line_user_id, expires_at) VALUES (${token}, ${lineUserId}, now() + interval '7 days')`
+  return token
+}
+
+/**
+ * The phone as typed on the onboarding form, in international form. A leading 0 means Thailand (+66); otherwise the number needs its country code.
+ * Returns null for anything that is not a plausible number.
+ */
+export function onboardingPhone(country: unknown, number: unknown): string | null {
+  const code = typeof country === 'string' ? country.replace(/[^\d]/g, '') : '66'
+  const digits = typeof number === 'string' ? number.replace(/[\s().-]/g, '') : ''
+  if (!/^\+?\d{6,15}$/.test(digits) || !/^\d{1,4}$/.test(code)) return null
+  const full = digits.startsWith('+') ? digits : digits.startsWith('00') ? `+${digits.slice(2)}` : `+${code}${digits.replace(/^0+/, '')}`
+  return bestEffortPhone(full) ?? (/^\+[1-9]\d{7,14}$/.test(full) ? full : null)
+}
+
 const GONE = 'This link has expired or was already used. Ask Tripframe for a new one. / ลิงก์นี้หมดอายุหรือถูกใช้แล้ว กรุณาขอลิงก์ใหม่จาก Tripframe'
 const RETRY = 'We could not save this right now. Please try again shortly. / ตอนนี้บันทึกไม่ได้ กรุณาลองอีกครั้งในอีกสักครู่'
 const validToken = (value: unknown) => (typeof value === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(value) ? value : null)
 
-export type PayoutFormDeps = { db: QueryDatabase; line: LineApi | null }
+export type PayoutFormDeps = {
+  db: QueryDatabase
+  line: LineApi | null
+  /** Links a new LINE friend to the one photographer with their phone, if there is exactly one. True when linked. */
+  autoLink?: (userId: string, phone: string) => Promise<boolean>
+}
 
 /** GET ?token= checks the link and gives the first name. POST saves the details. */
 export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise<Response> {
@@ -39,7 +65,10 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
         SELECT l.name FROM photographer_payout_tokens t JOIN photographer_leads l ON l.id = t.photographer_id
         WHERE t.token = ${token} AND t.used_at IS NULL AND t.expires_at > now() AND l.status = 'approved'
       `)[0]
-      return row ? json(200, { name: firstName(row.name), banks: thaiBanks }) : json(410, { error: GONE })
+      if (row) return json(200, { name: firstName(row.name), banks: thaiBanks })
+      // Not a photographer's link: a new LINE friend's onboarding link.
+      const friend = rows(await db.sql`SELECT 1 FROM line_onboarding_tokens WHERE token = ${token} AND used_at IS NULL AND expires_at > now()`)[0]
+      return friend ? json(200, { onboarding: true, banks: thaiBanks }) : json(410, { error: GONE })
     } catch (error) {
       console.error(`payout form failed: ${error instanceof Error ? error.message : 'unknown error'}`)
       return json(503, { error: RETRY })
@@ -52,6 +81,13 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
   if (!token) return json(404, { error: GONE })
   const secret = payoutKey()
   if (!secret) return json(503, { error: RETRY })
+  try {
+    const friend = rows(await db.sql`SELECT 1 FROM line_onboarding_tokens WHERE token = ${token}`)[0]
+    if (friend) return await onboardingSubmit(parsed.body, token, secret, deps)
+  } catch (error) {
+    console.error(`onboarding form failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+    return json(503, { error: RETRY })
+  }
   const checked = checkPayoutForm(parsed.body)
   if (!checked.ok) return json(400, { error: checked.error })
   try {
@@ -85,4 +121,45 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
     console.error(`payout form failed: ${error instanceof Error ? error.message : 'unknown error'}`)
     return json(503, { error: RETRY })
   }
+}
+
+/** The new friend's form: full name, phone, bank. Saved on the unlinked LINE user, encrypted. One matching photographer links them at once; otherwise an admin confirms who they are. */
+async function onboardingSubmit(body: Record<string, unknown>, token: string, secret: string, deps: PayoutFormDeps): Promise<Response> {
+  const { db } = deps
+  const name = typeof body.fullName === 'string' ? body.fullName.trim().replace(/[<>]/g, '').replace(/\s+/g, ' ').slice(0, 80) : ''
+  if (name.length < 2) return json(400, { error: 'Enter your full name. / กรอกชื่อ-นามสกุล' })
+  const phone = onboardingPhone(body.countryCode, body.phone)
+  if (!phone) return json(400, { error: 'Enter the phone number you applied with, with the country code. / กรอกเบอร์โทรที่ใช้สมัคร พร้อมรหัสประเทศ' })
+  const checked = checkPayoutForm({ ...body, accountName: name })
+  if (!checked.ok) return json(400, { error: checked.error })
+  // Claim the link first so it works once.
+  const claimed = rows(await db.sql`
+    UPDATE line_onboarding_tokens SET used_at = now() WHERE token = ${token} AND used_at IS NULL AND expires_at > now() RETURNING line_user_id
+  `)[0]
+  if (!claimed) return json(410, { error: GONE })
+  const userId = text(claimed.line_user_id)
+  let language: string | null = null
+  try {
+    const saved = rows(await db.sql`
+      UPDATE line_unlinked_users SET entered_name = ${name}, entered_phone = ${phone}, payout_encrypted = ${encryptText(JSON.stringify(checked.value), secret)}, submitted_at = now()
+      WHERE line_user_id = ${userId} RETURNING language
+    `)[0]
+    if (!saved) throw new Error('unlinked user is gone')
+    language = saved.language == null ? null : text(saved.language)
+  } catch (error) {
+    await db.sql`UPDATE line_onboarding_tokens SET used_at = NULL WHERE token = ${token}`
+    throw error
+  }
+  // Exactly one photographer has this phone: linked now, and "You're all set" is sent instead of the waiting message.
+  try {
+    if (deps.autoLink && (await deps.autoLink(userId, phone))) return json(200, { ok: true, onboarding: true, linked: true })
+  } catch (error) {
+    console.error(`onboarding auto-link failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+  }
+  try {
+    if (deps.line) await deps.line.push(userId, localize([lineText(checkingText(name.split(' ')[0] ?? name))], language === 'en' ? 'en' : language === 'th' ? 'th' : 'both'))
+  } catch (error) {
+    console.error(`onboarding form: LINE message failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+  }
+  return json(200, { ok: true, onboarding: true })
 }

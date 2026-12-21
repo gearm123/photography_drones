@@ -68,6 +68,7 @@ const db = {
       tokens.get(v[0] as string)!.used = false
       return []
     }
+    if (q.includes('FROM line_onboarding_tokens')) return []
     if (q.includes('SELECT channel, language FROM photographer_availability')) return [{ channel: 'UADA', language: 'en' }]
     throw new Error(`unexpected query: ${q}`)
   },
