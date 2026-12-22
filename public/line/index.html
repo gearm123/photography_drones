@@ -3,17 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>สมัครเป็นช่างภาพกับ Tripframe</title>
+    <title>สมัครช่างภาพ · Tripframe</title>
     <meta name="robots" content="noindex" />
+    <meta property="og:title" content="สมัครช่างภาพ · Tripframe" />
+    <meta property="og:image" content="https://photography-invite.netlify.app/images/tripframe-line-cover.png" />
     <style>
-      body{margin:0;font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif;background:#f6f1e9;color:#10222b;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
-      main{max-width:26rem;padding:2rem 1.25rem}
-      h1{font-size:1.6rem;margin:0 0 1.5rem}
+      body{margin:0;font-family:system-ui,-apple-system,"Noto Sans Thai","Leelawadee UI",Thonburi,sans-serif;background:#fdf8f0;color:#14544a;text-align:center;line-height:1.5}
+      main{max-width:30rem;margin:0 auto}
+      .cover{display:block;width:100%;height:auto;border-radius:0 0 1.5rem 1.5rem}
+      .logo{display:block;position:relative;width:96px;height:96px;margin:-48px auto 0;border-radius:50%;border:4px solid #fdf8f0;box-sizing:border-box}
+      .body{padding:.75rem 1.25rem 2rem}
+      h1{font-size:1.5rem;margin:0}
+      .body p{margin:.25rem 0 0}
+      .body .pill{display:inline-block;margin-top:.75rem;padding:.4rem 1rem;border-radius:999px;background:#14544a;color:#fdf8f0;font-weight:600;font-size:.95rem}
+      .pill b{color:#f4b860}
+      ol{list-style:none;margin:1.25rem 0;padding:0;text-align:left}
+      li{padding:.6rem .9rem;margin-top:.5rem;background:#fff;border-radius:.75rem}
       a.go{display:block;background:#06c755;color:#fff;font-size:1.25rem;font-weight:700;text-decoration:none;padding:1.1rem;border-radius:999px}
-      p{margin:1.25rem 0 0;font-size:1.05rem}
-      .hint{font-size:.9rem;color:#5b6b72}
-      img{margin-top:1.5rem;background:#fff;padding:.5rem;border-radius:.75rem}
-      #wait{color:#5b6b72}
+      .body .hint{margin-top:1rem;font-size:.9rem}
+      .qr{display:none;margin:1.5rem auto 0;background:#fff;padding:.5rem;border-radius:.75rem}
+      @media (min-width:769px){.qr{display:block}}
+      #wait{padding:45vh 1.25rem 0;margin:0}
       #card{display:none}
     </style>
   </head>
@@ -21,11 +31,21 @@
     <main>
       <p id="wait">กำลังเปิด LINE…</p>
       <div id="card">
-        <h1>สมัครเป็นช่างภาพกับ Tripframe</h1>
-        <a class="go" id="open" href="https://line.me/R/ti/p/@955tdsfq">เปิด LINE เพื่อสมัคร</a>
-        <p>กด 'เพิ่มเพื่อน' แล้วระบบจะส่งแบบฟอร์มให้ทันที</p>
-        <p class="hint">ถ้าไม่เปิด: กด ⋯ มุมขวาบน แล้วเลือก 'เปิดในเบราว์เซอร์'</p>
-        <img src="/images/line-qr.svg" width="160" height="160" alt="QR code เพิ่ม Tripframe ใน LINE" />
+        <img class="cover" src="/images/tripframe-line-cover.png" width="1080" height="878" alt="รับสมัครช่างภาพ Tripframe" />
+        <img class="logo" src="/images/tripframe-line-logo.png" width="96" height="96" alt="โลโก้ Tripframe" />
+        <div class="body">
+          <h1>รับสมัครช่างภาพ Tripframe</h1>
+          <p>เกาะสมุย · พะงัน · เกาะเต่า</p>
+          <p class="pill">รายได้ <b>950–2,625</b> บาท/ชม. · จ่ายทุกวันจันทร์</p>
+          <ol>
+            <li>1. กดปุ่มด้านล่าง เปิด LINE</li>
+            <li>2. กด 'เพิ่มเพื่อน' (Add friend)</li>
+            <li>3. กรอกชื่อและเบอร์โทร เสร็จแล้ว!</li>
+          </ol>
+          <a class="go" id="open" href="https://line.me/R/ti/p/@955tdsfq">เปิด LINE เพื่อสมัคร</a>
+          <p class="hint">ถ้าไม่เปิด: กด ⋯ มุมขวาบน แล้วเลือก 'เปิดในเบราว์เซอร์'</p>
+          <img class="qr" src="/images/line-qr.svg" width="160" height="160" loading="lazy" alt="QR code เพิ่ม Tripframe ใน LINE" />
+        </div>
       </div>
     </main>
     <script>
