@@ -74,9 +74,9 @@ const db: QueryDatabase = {
     }
     if (t.includes('UPDATE line_onboarding_tokens SET used_at = NULL')) { tokens.get(String(v[0]))!.used = false; return [] }
     if (t.includes('UPDATE line_unlinked_users SET entered_name')) {
-      const u = unlinked.get(String(v[3]))
+      const u = unlinked.get(String(v[2]))
       if (!u) return []
-      Object.assign(u, { entered_name: v[0], entered_phone: v[1], payout_encrypted: v[2], submitted_at: new Date() })
+      Object.assign(u, { entered_name: v[0], entered_phone: v[1], payout_encrypted: null, submitted_at: new Date() })
       return [{ language: u.language }]
     }
     if (t.includes('SELECT language, payout_encrypted')) { const u = unlinked.get(String(v[0])); return u ? [{ ...u }] : [] }
@@ -125,7 +125,7 @@ const THAI = /[\u0E01-\u0E3A\u0E40-\u0E5B]/
 const newFriend = (id: string, language: 'en' | 'th' | null) => unlinked.set(id, { display_name: `Name ${id}`, language, entered_name: null, entered_phone: null, submitted_at: null, payout_encrypted: null })
 const form = (token: string, extra: Row = {}) =>
   payoutFormApi(
-    new Request('http://x/api/payout-form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, fullName: 'Ada Lens', countryCode: '+66', phone: '081 111 1111', bankName: 'Kasikornbank (KBank)', accountNumber: '123-4-56789-0', promptPay: '', ...extra }) }),
+    new Request('http://x/api/payout-form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, fullName: 'Ada Lens', countryCode: '+66', phone: '081 111 1111', ...extra }) }),
     { db, line, autoLink: (user, phone) => autoLink(db, line, user, phone), phoneKnown: (phone) => phoneKnown(db, phone), apply: (user, phone, name, application, t) => createApplication(db, line, photoStore, t, user, phone, name, application).then(() => undefined) },
   )
 
@@ -158,7 +158,6 @@ assert.match(token, /^[A-Za-z0-9_-]{16,64}$/)
 }
 assert.equal((await form(token, { fullName: 'A' })).status, 400)
 assert.equal((await form(token, { phone: 'abc' })).status, 400)
-assert.equal((await form(token, { bankName: 'Nowhere Bank' })).status, 400)
 assert.equal(tokens.get(token)!.used, false, 'a rejected form does not use the link')
 
 // ---- Exactly one match: linked at once, "You're all set", no waiting message ----
@@ -169,9 +168,7 @@ assert.deepEqual(await done.json(), { ok: true, onboarding: true, linked: true }
 assert.equal(channels.get('1'), 'UNEW', 'linked to Ada without an admin')
 assert.deepEqual(track.get('1'), { sentAt: true, ok: true, opened: true, submitted: true }, 'sent, opened and submitted move onto the photographer')
 assert.equal(languages.get('1'), 'en', 'the language they chose moves with them')
-assert.equal(methods.get('1'), 'bank')
-assert.equal(decryptText(methods.get('enc1')!, KEY).includes('"accountNumber":"123456789 0"'.replace(' ', '')), true, 'payout details moved, encrypted')
-assert.equal(methods.get('enc1')!.includes('1234567890'), false, 'stored encrypted')
+assert.equal(methods.has('1'), false, 'no bank details are asked or stored at sign-up')
 assert.equal(unlinked.has('UNEW'), false)
 assert.equal(pushed.length, 1)
 assert.ok(last().includes("You're all set! How jobs work") && !THAI.test(last()), 'all set, in English only')
@@ -218,7 +215,7 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
 
   // A phone that matches one photographer after the fact: Confirm links and moves the details.
   unlinked.get('UNONE')!.entered_phone = '+66822222222'
-  unlinked.get('UNONE')!.payout_encrypted = methods.get('enc1')!
+  unlinked.get('UNONE')!.payout_encrypted = 'v1:saved-before-this-change'
   const after = (await (await listUnlinkedLineUsers(db)).json()) as { users: { userId: string; suggestion: { id: string } | null }[] }
   assert.equal(after.users.find((u) => u.userId === 'UNONE')!.suggestion!.id, '2')
   const post = (body: unknown) => new Request('http://x/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -238,12 +235,12 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.equal((await assignLineUser(post({ userId: 'USEV', photographerId: '3' }), db)).status, 200)
   assert.ok(last().includes("You're all set! How jobs work") && !THAI.test(last()))
   assert.deepEqual(payoutTokens, [], 'no bank card, no payout link')
-  // Without payout details the bank card follows, in their language.
+  // Without payout details it is the same card: bank details are asked after the first job.
   unlinked.get('UPEND')!.language = 'th'
   unlinked.get('UPEND')!.payout_encrypted = null
   pushed.length = 0
   assert.equal((await assignLineUser(post({ userId: 'UPEND', photographerId: '4' }), db)).status, 200)
-  assert.ok(last().includes('เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน') && payoutTokens.length === 1)
+  assert.ok(last().includes('พร้อมแล้ว! วิธีการรับงาน') && payoutTokens.length === 0)
   assert.equal((await assignLineUser(post({ userId: 'UTAKEN', photographerId: '4' }), db)).status, 409, 'photographer already linked')
   assert.equal((await linkLineUser(db, line, 'UGONE', '1')).ok, false)
 }
@@ -257,7 +254,7 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.deepEqual(await answer.json(), { ok: true, onboarding: true, linked: true })
   assert.equal(channels.get('5'), 'UWEB')
   assert.ok(last().includes('ขอบคุณครับ! เราได้รับใบสมัครของคุณแล้ว') && !last().includes('พร้อมแล้ว'), 'waiting message, not the onboarding card')
-  assert.equal(methods.get('5'), 'bank', 'bank details wait on the application')
+  assert.equal(methods.has('5'), false, 'no bank details at sign-up')
   pushed.length = 0
   await notifyApplicant(db, line, '5', 'approve')
   assert.ok(last().includes('พร้อมแล้ว! วิธีการรับงาน'), 'approval sends "You\'re all set"')
@@ -293,7 +290,7 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   assert.deepEqual(row.values.slice(0, 4), ['Sam Shots', '+66877777777', '+66877777777', 'Koh Tao'])
   assert.deepEqual([row.values[5], row.values[6], row.values[7], row.values[8]], ['3 years', ['mobile', 'drone'], 'multiple', 'https://instagram.com/sam_shots'])
   assert.equal(channels.get(made.id), 'UAPP', 'linked to the new application')
-  assert.equal(methods.get(made.id), 'bank')
+  assert.equal(methods.has(made.id), false, 'no bank details at sign-up')
   assert.equal(unlinked.has('UAPP'), false)
   assert.equal(samplePhotos.get(made.id), 2)
   assert.ok(blobs.has(`lead/${made.id}/0`) && blobs.has(`lead/${made.id}/1`) && !blobs.has(`pending/${t}/0`), 'the photos moved to the application')
@@ -335,12 +332,12 @@ assert.equal(userTrack.get('UNONE')?.sentOk, undefined)
   const unlinkedAnswer = await sendPhotographerOnboarding(post('4'), db)
   assert.equal(unlinkedAnswer.status, 409)
   assert.deepEqual(await unlinkedAnswer.json(), { error: 'Not on LINE yet — send them the add-friend link.' })
-  // Linked, no payout details: the bank-details card in Thai.
+  // Linked, no payout details: still "You're all set" in Thai; the bank account is asked after the first job.
   channels.set('4', 'UCY2')
   pushed.length = 0
   payoutTokens.length = 0
-  assert.deepEqual(await (await sendPhotographerOnboarding(post('4'), db)).json(), { ok: true, sent: 'bank-details' })
-  assert.ok(pushed.at(-1)!.to === 'UCY2' && last().includes('เพิ่มบัญชีธนาคารไทยเพื่อรับเงิน') && payoutTokens.length === 1)
+  assert.deepEqual(await (await sendPhotographerOnboarding(post('4'), db)).json(), { ok: true, sent: 'all-set' })
+  assert.ok(pushed.at(-1)!.to === 'UCY2' && last().includes('พร้อมแล้ว! วิธีการรับงาน') && payoutTokens.length === 0)
   // With payout details: "You're all set", in the language they chose.
   methods.set('4', 'bank')
   languages.set('4', 'en')
@@ -355,9 +352,9 @@ assert.equal(userTrack.get('UNONE')?.sentOk, undefined)
   availableIds.add('4')
   methods.delete('3')
   const view = (await (await listOnboarding(db)).json()) as { counts: Record<string, number>; photographers: { id: string; stage: string; island: string; onboardingSendOk: boolean | null; formOpenedAt: string | null }[] }
-  assert.deepEqual(view.counts, { ready: 1, waitingBank: 1, readyUnavailable: 2, notOnLine: 1, unlinkedWaiting: unlinked.size })
-  assert.deepEqual(view.photographers.map((p) => p.id), ['1', '2', '3', '7', '4'], 'ready but unavailable, then waiting for bank, then not on LINE, then ready; Thailand only')
-  assert.deepEqual(view.photographers.map((p) => p.stage), ['ready_unavailable', 'ready_unavailable', 'waiting_bank', 'not_on_line', 'ready'])
+  assert.deepEqual(view.counts, { ready: 1, readyUnavailable: 3, notOnLine: 1, unlinkedWaiting: unlinked.size })
+  assert.deepEqual(view.photographers.map((p) => p.id), ['1', '2', '3', '7', '4'], 'ready but unavailable, then not on LINE, then ready; Thailand only')
+  assert.deepEqual(view.photographers.map((p) => p.stage), ['ready_unavailable', 'ready_unavailable', 'ready_unavailable', 'not_on_line', 'ready'])
   assert.equal(view.photographers[0]!.island, 'Koh Samui')
   assert.equal(view.photographers[0]!.onboardingSendOk, true)
   assert.notEqual(view.photographers[0]!.formOpenedAt, null)

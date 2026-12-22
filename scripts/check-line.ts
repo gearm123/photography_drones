@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { realLineApi, lineSignatureIsValid, type LineApi, type LineMessage } from '../netlify/functions/line.ts'
 import { handleLineWebhook, lineMessenger, sendReminders, type BotContext, type LineStore, type Person } from '../netlify/functions/lineBot.ts'
-import { allSetCard, bankDetailsCard, clockTime, jobFlex, localize, nextMondayLabel, offerFlex, sessionEnd, type Lang } from '../netlify/functions/lineFlex.ts'
+import { allSetCard, bankDetailsCard, clockTime, completeCard, jobFlex, localize, nextMondayLabel, offerFlex, sessionEnd, type Lang } from '../netlify/functions/lineFlex.ts'
 import { dispatchStart, type BookingRec, type Candidate, type Deps, type Messenger, type Offer, type Payments, type Reliability, type Store } from '../netlify/functions/dispatchEngine.ts'
 
 // Thai letters and marks (not the baht sign).
@@ -113,6 +113,9 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
   const unlinkedUsers = new Map<string, string | null>()
   const payoutDone = new Set<string>()
   const payoutTokens: string[] = []
+  const bankClock = { now: 0 }
+  const bankPrompted = new Map<string, number>()
+  const bankReminded: string[] = []
   const store: LineStore = {
     async claimEvent(id) { if (seen.has(id)) return false; seen.add(id); return true },
     async byUser(user): Promise<Person | null> { const p = people.find((x) => x.user === user); return p ? { id: p.id, name: p.name, language: p.language } : null },
@@ -145,13 +148,19 @@ function makeLineStore(people: { id: string; name: string; phone: string; user: 
         .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user!, language: 'both' as Lang }))
     },
     async markSessionReminded(id) { sessionReminded.push(id) },
+    async markBankPrompted(id) { if (!bankPrompted.has(id)) bankPrompted.set(id, bankClock.now) },
+    async dueBankReminders(now) {
+      return [...bankPrompted].filter(([id, at]) => !bankReminded.includes(id) && !payoutDone.has(id) && at + 24 * 60 * MIN <= now)
+        .map(([id]) => ({ photographerId: id, userId: people.find((p) => p.id === id)!.user!, language: 'both' as Lang }))
+    },
+    async markBankReminded(id) { bankReminded.push(id) },
     async dueNoShowPrompts(now) {
       return jobsOf().filter((job) => job.status === 'en_route' && job.checkedInAt && !noShowPrompted.includes(job.id) && job.checkedInAt.getTime() + 15 * MIN <= now)
         .map((booking) => ({ booking, userId: people.find((p) => p.id === booking.assignedPhotographerId)!.user!, language: 'both' as Lang }))
     },
     async markNoShowPrompted(id) { noShowPrompted.push(id) },
   }
-  return { store, available, state, reminded, tokens, unlinkedUsers, unlinkedLanguage, unlinkedSubmitted, onboardingTokens, onboardingSent, applications, payoutDone, payoutTokens }
+  return { store, available, state, reminded, tokens, unlinkedUsers, unlinkedLanguage, unlinkedSubmitted, onboardingTokens, onboardingSent, applications, payoutDone, payoutTokens, bankClock, bankPrompted, bankReminded }
 }
 
 const sign = (body: string) => createHmac('sha256', SECRET).update(body).digest('base64')
@@ -233,7 +242,7 @@ assert.deepEqual(lineStore.onboardingSent, ['UADA:true'], 'the welcome card is t
   assert.equal(card.type, 'flex')
   assert.ok(card.altText.includes('ยินดีต้อนรับสู่ Tripframe!') && card.altText.includes(url), 'plain-text alt text with the link')
   const cardText = JSON.stringify(card)
-  for (const line of ['ยินดีต้อนรับสู่ Tripframe!', 'กรอกข้อมูลและบัญชีธนาคารเพื่อเริ่มรับงาน ใช้เวลา 1 นาที', 'กรอกข้อมูลของฉัน']) assert.ok(cardText.includes(line), line)
+  for (const line of ['ยินดีต้อนรับสู่ Tripframe!', 'กรอกข้อมูลเพื่อเริ่มรับงาน ใช้เวลา 1 นาที', 'กรอกข้อมูลของฉัน']) assert.ok(cardText.includes(line), line)
   assert.ok(cardText.includes(`"uri":"${url}"`) && !/Welcome|Add my details/.test(cardText), 'Thai only, the button opens their personal link')
 }
 await send(ctx, [saysText('UADA', '081-111-1111')])
@@ -247,7 +256,7 @@ assert.ok(lastReply().includes('กรอกข้อมูลของฉัน
 await send(ctx, [tap('UNONAME', 'a=lang&l=en&o=1')])
 {
   const card = lastReply()
-  assert.ok(card.includes('Welcome to Tripframe!') && card.includes('Add your details and bank account to start receiving jobs. Takes 1 minute.') && card.includes('Add my details'))
+  assert.ok(card.includes('Welcome to Tripframe!') && card.includes('Add your details to start receiving jobs. Takes 1 minute.') && card.includes('Add my details'))
   assert.equal(THAI.test(card), false, 'English only')
 }
 lineStore.unlinkedUsers.delete('UNONAME')
@@ -268,11 +277,15 @@ lineStore.applications.set('UAPPL', 'rejected')
 }
 await send(ctx, [saysText('UADA', 'LINK tok-ada-0123456789abc')])
 assert.equal(people[0]!.user, 'UADA')
-// Linking goes straight to the bank-details card in Thai: no language step.
-assert.ok(lineStore.onboardingSent.includes('p1:true'), 'the bank-details card is tracked as sent')
+// Linking goes straight to "You're all set" in Thai: no language step, no bank details yet.
+assert.ok(lineStore.onboardingSent.includes('p1:true'), 'the all-set card is tracked as sent')
 assert.equal(lastReply().includes('a=lang'), false)
-assert.deepEqual(lineStore.payoutTokens, ['payout-token-1-0123456789'])
-assert.ok(lastReply().includes('ยินดีต้อนรับสู่ Tripframe คุณAda!') && lastReply().includes('เพิ่มบัญชีธนาคาร') && !lastReply().includes('Add bank details'), 'Thai card')
+assert.deepEqual(lineStore.payoutTokens, [], 'no bank link at sign-up')
+assert.ok(lastReply().includes('พร้อมแล้ว! วิธีการรับงาน') && lastReply().includes('เราจ่ายเงินทุกวันจันทร์ผ่านบัญชีธนาคาร — เราจะขอข้อมูลบัญชีหลังจากงานแรกของคุณ') && !lastReply().includes('Add bank details'), 'Thai card')
+{
+  const english = JSON.stringify(localize([allSetCard()], 'en'))
+  assert.ok(english.includes("We pay every Monday by bank transfer — we'll ask for your bank account after your first job.") && !THAI.test(english))
+}
 const payoutUrl = 'https://example.test/payout-details/?token=payout-token-1-0123456789'
 {
   const card = localize([bankDetailsCard('Ada', payoutUrl)], 'en')[0] as { type: string; altText: string }
@@ -416,11 +429,32 @@ assert.ok(lastReply().includes('Finish now?') && lastReply().includes('เสร
 await send(ctx, [tap('UADA', 'a=notyet&b=1')])
 assert.equal(w.store.bookings.get('1')!.status, 'in_progress')
 assert.ok(lastReply().includes('a=finish&b=1'), 'back to the session card')
+lineStore.bankClock.now = clock
 await send(ctx, [tap('UADA', 'a=done&b=1')])
-assert.ok(lastReply().includes('Job complete 🎉') && lastReply().includes('งานเสร็จสมบูรณ์ 🎉') && lastReply().includes('Thank you!'))
 assert.equal(w.store.bookings.get('1')!.status, 'completed')
-// Completed on a Sunday: 48 hours later is Tuesday, so the first Monday after is 28 Dec.
-assert.ok(lastReply().includes("You'll be paid ฿2600 on Monday 28 Dec.") && lastReply().includes('คุณจะได้รับเงิน ฿2600 ในวันจันทร์ที่ 28 Dec'))
+// No payout details yet: the complete card asks for the bank account instead. Completed on a Sunday: the first Monday after the 48 hours is 28 Dec.
+assert.ok(lastReply().includes('You earned ฿2600! Add your bank account to receive it on Monday 28 Dec.') && lastReply().includes('คุณได้รับ ฿2600! เพิ่มบัญชีธนาคารเพื่อรับเงินในวันจันทร์ที่ 28 Dec'))
+assert.ok(lastReply().includes('Add bank account') && lastReply().includes('เพิ่มบัญชีธนาคาร') && lastReply().includes('/payout-details/?token=payout-token-1-0123456789'))
+assert.ok(!lastReply().includes("You'll be paid"))
+assert.deepEqual([...lineStore.bankPrompted.keys()], ['1'])
+{
+  // One reminder 24 hours later while the bank account is missing, then never again.
+  sent.length = 0
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock + 23 * 60 * MIN, 'https://example.test'), 0)
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock + 24 * 60 * MIN, 'https://example.test'), 1)
+  assert.ok(allText(sent.filter((item) => item.kind === 'push')).includes('Add your bank account to receive your ฿5200 on Monday.'))
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock + 48 * 60 * MIN, 'https://example.test'), 0, 'only one reminder')
+  lineStore.bankReminded.length = 0
+  lineStore.payoutDone.add('1')
+  assert.equal(await sendReminders(lineStore.store, lineApi, clock + 48 * 60 * MIN, 'https://example.test'), 0, 'no reminder once the bank account is added')
+  lineStore.payoutDone.delete('1')
+  sent.length = 0
+}
+// With bank details on file the card is the plain one.
+{
+  const plain = JSON.stringify(localize([completeCard({ amount: 2600, currency: 'THB' }, clock)], 'both'))
+  assert.ok(plain.includes('Job complete 🎉') && plain.includes('งานเสร็จสมบูรณ์ 🎉') && plain.includes('Thank you!') && plain.includes("You'll be paid ฿2600 on Monday 28 Dec.") && plain.includes('คุณจะได้รับเงิน ฿2600 ในวันจันทร์ที่ 28 Dec'))
+}
 assert.equal(nextMondayLabel(Date.UTC(2026, 11, 21, 3)), '28 Dec', 'Monday job: 48 hours later is Wednesday')
 assert.equal(nextMondayLabel(Date.UTC(2026, 11, 25, 3)), '28 Dec', 'Friday job: 48 hours later is Sunday')
 assert.equal(nextMondayLabel(Date.UTC(2026, 11, 25, 17)), '28 Dec', 'Saturday 00:00 in Thailand: the window closes exactly as Monday starts')

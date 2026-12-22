@@ -155,7 +155,6 @@ function overlaps(booking: BookingRec, candidate: Candidate): boolean {
 export function isEligible(booking: BookingRec, candidate: Candidate, messenger: Messenger): boolean {
   return (
     candidate.active &&
-    candidate.payoutReady &&
     regionMatches(booking, candidate) &&
     candidate.services.includes(booking.service) &&
     messenger.isLinked(candidate) &&

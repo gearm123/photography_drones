@@ -165,6 +165,21 @@ export function sqlLineStore(db: QueryDatabase): LineStore {
       }
       return due
     },
+    async markBankPrompted(photographerId) {
+      await db.sql`UPDATE photographer_availability SET bank_prompted_at = COALESCE(bank_prompted_at, now()) WHERE photographer_id = ${Number(photographerId)}`
+    },
+    async dueBankReminders(now) {
+      const found = rows(await db.sql`
+        SELECT av.photographer_id, av.channel, av.language FROM photographer_availability av
+        WHERE av.bank_prompted_at IS NOT NULL AND av.bank_reminded_at IS NULL AND av.channel IS NOT NULL
+          AND av.bank_prompted_at + interval '24 hours' <= ${new Date(now)}
+          AND NOT EXISTS (SELECT 1 FROM photographer_payout_methods pm WHERE pm.photographer_id = av.photographer_id AND pm.method = 'bank')
+      `)
+      return found.map((row) => ({ photographerId: text(row.photographer_id), userId: text(row.channel), language: (row.language === 'en' ? 'en' : 'th') as 'en' | 'th' }))
+    },
+    async markBankReminded(photographerId) {
+      await db.sql`UPDATE photographer_availability SET bank_reminded_at = now() WHERE photographer_id = ${Number(photographerId)}`
+    },
     async markNoShowPrompted(bookingId) {
       await db.sql`UPDATE bookings SET noshow_prompt_sent_at = now() WHERE id = ${Number(bookingId)}`
     },

@@ -229,6 +229,22 @@ export function completeCard(pay: Pay, nowMs: number): LineMessage {
   )
 }
 
+/** After Finish when no payout details are on file: what they earned, and a button to add the bank account. */
+export function completeNoBankCard(pay: Pay, nowMs: number, link: string): LineMessage {
+  return card(
+    both(`You earned ${money(pay)}! Add your bank account to receive it on Monday ${nextMondayLabel(nowMs)}.`, `คุณได้รับ ${money(pay)}! เพิ่มบัญชีธนาคารเพื่อรับเงินในวันจันทร์ที่ ${nextMondayLabel(nowMs)}`),
+    both('Job complete 🎉', 'งานเสร็จสมบูรณ์ 🎉'),
+    [both(`You earned ${money(pay)}! Add your bank account to receive it on Monday ${nextMondayLabel(nowMs)}.`, `คุณได้รับ ${money(pay)}! เพิ่มบัญชีธนาคารเพื่อรับเงินในวันจันทร์ที่ ${nextMondayLabel(nowMs)}`)],
+    [{ label: 'Add bank account', primary: true, action: { type: 'uri', label: both('Add bank account', 'เพิ่มบัญชีธนาคาร'), uri: link } }],
+  )
+}
+
+/** The one reminder, 24 hours later, while the bank account is still missing. */
+export function bankReminderCard(unpaid: Pay, link: string): LineMessage {
+  const line = both(`Add your bank account to receive your ${money(unpaid)} on Monday.`, `เพิ่มบัญชีธนาคารเพื่อรับเงิน ${money(unpaid)} ในวันจันทร์`)
+  return card(line, both('Add your bank account', 'เพิ่มบัญชีธนาคาร'), [line], [{ label: 'Add bank account', primary: true, action: { type: 'uri', label: both('Add bank account', 'เพิ่มบัญชีธนาคาร'), uri: link } }])
+}
+
 /** The card for where the job is now: confirmed, waiting for the PIN, or in session. */
 export function jobFlex(booking: BookingRec, now: number, noShowAfterMs: number, pay: Pay): LineMessage {
   if (booking.status === 'in_progress') return sessionCard(booking)
@@ -262,9 +278,9 @@ export function bankDetailsCard(name: string, link: string): LineMessage {
 /** The first card for anyone new on LINE: add their details (name, phone, bank). The button opens their personal form link. */
 export function welcomeCard(link: string): LineMessage {
   const title = both('Welcome to Tripframe!', 'ยินดีต้อนรับสู่ Tripframe!')
-  const line = both('Add your details and bank account to start receiving jobs. Takes 1 minute.', 'กรอกข้อมูลและบัญชีธนาคารเพื่อเริ่มรับงาน ใช้เวลา 1 นาที')
+  const line = both('Add your details to start receiving jobs. Takes 1 minute.', 'กรอกข้อมูลเพื่อเริ่มรับงาน ใช้เวลา 1 นาที')
   return flex(
-    both(`Welcome to Tripframe! Add your details and bank account to start receiving jobs: ${link}`, `ยินดีต้อนรับสู่ Tripframe! กรอกข้อมูลและบัญชีธนาคารเพื่อเริ่มรับงาน: ${link}`),
+    both(`Welcome to Tripframe! Add your details to start receiving jobs: ${link}`, `ยินดีต้อนรับสู่ Tripframe! กรอกข้อมูลเพื่อเริ่มรับงาน: ${link}`),
     bubble(title, [['', line]], [{ label: 'Add my details', primary: true, action: { type: 'uri', label: both('Add my details', 'กรอกข้อมูลของฉัน'), uri: link } }]),
   )
 }
@@ -281,6 +297,7 @@ export function allSetCard(): LineMessage {
     both("3️⃣ Meet → enter the customer's 4-digit PIN (payment guaranteed)", '3️⃣ พบลูกค้า → กรอกรหัส PIN 4 หลักของลูกค้า (รับประกันว่าได้เงิน)'),
     both('4️⃣ Tap Done after the shoot → paid Monday', '4️⃣ กด Done หลังถ่ายเสร็จ → รับเงินวันจันทร์'),
     both('Customer no-show after 15 min? You still get paid the first hour.', 'ลูกค้าไม่มาภายใน 15 นาที? คุณยังได้ค่าจ้างชั่วโมงแรก'),
+    both("We pay every Monday by bank transfer — we'll ask for your bank account after your first job.", 'เราจ่ายเงินทุกวันจันทร์ผ่านบัญชีธนาคาร — เราจะขอข้อมูลบัญชีหลังจากงานแรกของคุณ'),
   ]
   return flex(
     both("You're all set! How jobs work", 'พร้อมแล้ว! วิธีการรับงาน'),

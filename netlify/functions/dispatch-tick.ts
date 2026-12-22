@@ -10,7 +10,7 @@ export default async function handler(): Promise<void> {
     const db = database()
     await tick(configuredDeps(db))
     const line = lineSettings()
-    if (process.env.MESSENGER?.trim() === 'line' && line) await sendReminders(sqlLineStore(db), realLineApi(line.token), Date.now())
+    if (process.env.MESSENGER?.trim() === 'line' && line) await sendReminders(sqlLineStore(db), realLineApi(line.token), Date.now(), process.env.URL || 'https://photography-invite.netlify.app')
   } catch (error) {
     console.error(`dispatch tick failed: ${error instanceof Error ? error.message : 'unknown error'}`)
   }

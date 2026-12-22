@@ -4,7 +4,7 @@ import { checkPayoutForm, thaiBanks } from '../../src/lib/earnings.ts'
 import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import type { LineApi } from './line.ts'
-import { allSetCard, checkingText, localize, text as lineText } from './lineFlex.ts'
+import { both, checkingText, localize, text as lineText } from './lineFlex.ts'
 import { json, readJson } from './leadHttp.ts'
 import { markFormOpened, markFormSubmitted } from './onboardingTracking.ts'
 import { encryptText, payoutKey } from './payoutCrypto.ts'
@@ -124,10 +124,10 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
   const token = validToken(parsed.body.token)
   if (!token) return json(404, { error: GONE })
   const secret = payoutKey()
-  if (!secret) return json(503, { error: RETRY })
   try {
     const friend = rows(await db.sql`SELECT 1 FROM line_onboarding_tokens WHERE token = ${token}`)[0]
-    if (friend) return await onboardingSubmit(parsed.body, token, secret, deps)
+    if (friend) return await onboardingSubmit(parsed.body, token, deps)
+    if (!secret) return json(503, { error: RETRY })
   } catch (error) {
     console.error(`onboarding form failed: ${error instanceof Error ? error.message : 'unknown error'}`)
     return json(503, { error: RETRY })
@@ -157,7 +157,7 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
     // Now the photographer hears that they are linked. Best effort: the details are saved either way.
     try {
       const known = rows(await db.sql`SELECT channel, language FROM photographer_availability WHERE photographer_id = ${id}`)[0]
-      if (deps.line && known?.channel) await deps.line.push(text(known.channel), localize([allSetCard()], known.language === 'en' ? 'en' : 'th'))
+      if (deps.line && known?.channel) await deps.line.push(text(known.channel), localize([lineText(both('Bank account saved. We will pay you every Monday. Thank you!', 'บันทึกบัญชีธนาคารแล้ว เราจะจ่ายเงินให้คุณทุกวันจันทร์ ขอบคุณครับ'))], known.language === 'en' ? 'en' : 'th'))
     } catch (error) {
       console.error(`payout form: LINE message failed: ${error instanceof Error ? error.message : 'unknown error'}`)
     }
@@ -168,15 +168,14 @@ export async function payoutFormApi(req: Request, deps: PayoutFormDeps): Promise
   }
 }
 
-/** The new friend's form: full name, phone, bank. Saved on the unlinked LINE user, encrypted. One matching photographer links them at once; otherwise an admin confirms who they are. */
-async function onboardingSubmit(body: Record<string, unknown>, token: string, secret: string, deps: PayoutFormDeps): Promise<Response> {
+/** The new friend's form: full name, phone (and the application fields). Saved on the unlinked LINE user. One matching photographer links them at once; otherwise an admin confirms who they are. */
+async function onboardingSubmit(body: Record<string, unknown>, token: string, deps: PayoutFormDeps): Promise<Response> {
   const { db } = deps
   const name = typeof body.fullName === 'string' ? body.fullName.trim().replace(/[<>]/g, '').replace(/\s+/g, ' ').slice(0, 80) : ''
   if (name.length < 2) return json(400, { error: 'Enter your full name. / กรอกชื่อ-นามสกุล' })
   const phone = onboardingPhone(body.countryCode, body.phone)
   if (!phone) return json(400, { error: 'Enter the phone number you applied with, with the country code. / กรอกเบอร์โทรที่ใช้สมัคร พร้อมรหัสประเทศ' })
-  const checked = checkPayoutForm({ ...body, accountName: name })
-  if (!checked.ok) return json(400, { error: checked.error })
+  // Bank details are asked after the first completed job, not here.
   // Nobody has this phone: this is a new application, so the application fields count too.
   const isNew = deps.phoneKnown && deps.apply ? !(await deps.phoneKnown(phone)) : false
   const application = isNew ? checkApplication(body) : null
@@ -190,7 +189,7 @@ async function onboardingSubmit(body: Record<string, unknown>, token: string, se
   let language: string | null = null
   try {
     const saved = rows(await db.sql`
-      UPDATE line_unlinked_users SET entered_name = ${name}, entered_phone = ${phone}, payout_encrypted = ${encryptText(JSON.stringify(checked.value), secret)}, submitted_at = now()
+      UPDATE line_unlinked_users SET entered_name = ${name}, entered_phone = ${phone}, payout_encrypted = NULL, submitted_at = now()
       WHERE line_user_id = ${userId} RETURNING language
     `)[0]
     if (!saved) throw new Error('unlinked user is gone')

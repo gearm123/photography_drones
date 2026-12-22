@@ -34,7 +34,7 @@
       <form id="form" class="card" hidden novalidate>
         <p id="hello"></p>
         <div id="friend" hidden>
-          <label>Full name (as on your bank account) · ชื่อ-นามสกุล (ตามบัญชีธนาคาร)<input id="fullName" autocomplete="name" maxlength="80" /></label>
+          <label>Full name · ชื่อ-นามสกุล<input id="fullName" autocomplete="name" maxlength="80" /></label>
           <label>Phone number you applied with · เบอร์โทรที่ใช้สมัคร
             <small>With country code, default +66 · พร้อมรหัสประเทศ ค่าเริ่มต้น +66</small>
             <span class="phone"><input id="countryCode" inputmode="tel" value="+66" maxlength="5" aria-label="Country code · รหัสประเทศ" /><input id="phone" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="812345678" /></span>
@@ -56,6 +56,7 @@
           <label>รูปตัวอย่าง สูงสุด 3 รูป (ไม่บังคับ) · Up to 3 sample photos (optional)<input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
         </fieldset>
         <label id="holder">Account holder name · ชื่อเจ้าของบัญชี<input id="accountName" autocomplete="name" maxlength="80" required /></label>
+        <div id="bank">
         <label>Thai bank · ธนาคารไทย<select id="bankName" required></select></label>
         <label>Bank account number · เลขที่บัญชีธนาคาร
           <small>10 to 15 digits · 10-15 หลัก</small>
@@ -66,6 +67,7 @@
           <input id="promptPay" inputmode="tel" autocomplete="tel" maxlength="20" />
         </label>
         <p id="weekly" class="weekly">We pay every Monday, straight to your Thai bank account, for jobs completed at least 2 days before (customers have 48 hours to report a problem). Money usually arrives within 1–2 business days.<br />เราจ่ายเงินทุกวันจันทร์ โอนเข้าบัญชีธนาคารไทยของคุณโดยตรง สำหรับงานที่เสร็จก่อนหน้าอย่างน้อย 2 วัน (ลูกค้ามีเวลา 48 ชั่วโมงในการแจ้งปัญหา) โดยปกติเงินจะเข้าภายใน 1–2 วันทำการ</p>
+        </div>
         <p id="error" class="error" role="alert" hidden></p>
         <button id="save" type="submit">Save · บันทึก</button>
         <p><small>Your details are stored encrypted and used only to pay you.<br />ข้อมูลของคุณถูกเข้ารหัสและใช้เพื่อการจ่ายเงินให้คุณเท่านั้น</small></p>
@@ -90,6 +92,9 @@
         $('friend').hidden = !onboarding
         $('apply').hidden = !onboarding
         $('holder').hidden = onboarding
+        $('bank').hidden = onboarding
+        $('bankName').required = !onboarding
+        $('accountNumber').required = !onboarding
         $('accountName').required = !onboarding
         $('fullName').required = onboarding
         $('phone').required = onboarding

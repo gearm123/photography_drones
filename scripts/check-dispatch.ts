@@ -90,7 +90,7 @@ const messengerOf = (linked = true): Messenger => ({ name: 't', isLinked: () => 
 const b0 = booking()
 assert.equal(isEligible(b0, photographer(1), messengerOf()), true)
 assert.equal(isEligible(b0, photographer(1, { active: false }), messengerOf()), false)
-assert.equal(isEligible(b0, photographer(1, { payoutReady: false }), messengerOf()), false, 'no payout details, no offers')
+assert.equal(isEligible(b0, photographer(1, { payoutReady: false }), messengerOf()), true, 'payout details are no longer needed for offers')
 assert.equal(isEligible(b0, photographer(1, { location: 'Phuket' }), messengerOf()), false)
 assert.equal(isEligible(b0, photographer(1, { location: 'Lamai' }), messengerOf()), true, 'Samui areas share a region')
 assert.equal(isEligible(b0, photographer(1, { location: '' }), messengerOf()), true, 'temporary unplaced rule')

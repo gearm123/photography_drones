@@ -9,13 +9,13 @@ type Row = {
   line: boolean
   bank: boolean
   available: boolean
-  stage: 'ready' | 'waiting_bank' | 'ready_unavailable' | 'not_on_line'
+  stage: 'ready' | 'ready_unavailable' | 'not_on_line'
   onboardingSentAt: string | null
   onboardingSendOk: boolean | null
   formOpenedAt: string | null
   formSubmittedAt: string | null
 }
-type Counts = { ready: number; waitingBank: number; readyUnavailable: number; notOnLine: number; unlinkedWaiting: number }
+type Counts = { ready: number; readyUnavailable: number; notOnLine: number; unlinkedWaiting: number }
 
 async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
   const response = await fetch(url, init)
@@ -74,7 +74,6 @@ export function OnboardingAdmin() {
 
   const cards: [string, number | undefined][] = [
     ['Ready', counts?.ready],
-    ['Waiting for bank details', counts?.waitingBank],
     ['Ready but unavailable', counts?.readyUnavailable],
     ['Not on LINE yet', counts?.notOnLine],
     ['Unlinked LINE users waiting', counts?.unlinkedWaiting],
@@ -116,7 +115,7 @@ export function OnboardingAdmin() {
                   <td className="py-2 pr-4 font-medium">{row.name}</td>
                   <td className="py-2 pr-4">{row.island || '–'}</td>
                   <td className="py-2 pr-4">{tick(row.line)}</td>
-                  <td className="py-2 pr-4">{tick(row.bank)}</td>
+                  <td className="py-2 pr-4">{row.bank ? tick(true) : 'after 1st job'}</td>
                   <td className="py-2 pr-4">{tick(row.available)}</td>
                   <td className="py-2 pr-4">
                     {when(row.onboardingSentAt)}

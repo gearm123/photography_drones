@@ -367,7 +367,7 @@ export async function listOnboarding(db: QueryDatabase): Promise<Response> {
         const line = row.line_linked === true
         const bank = banks.has(id)
         const available = row.available === true
-        const stage = !line ? 'not_on_line' : !bank ? 'waiting_bank' : available ? 'ready' : 'ready_unavailable'
+        const stage = !line ? 'not_on_line' : available ? 'ready' : 'ready_unavailable'
         return {
           id, name: text(row.name), island: text(row.location), line, bank, available, stage,
           onboardingSentAt: iso(row.onboarding_sent_at),
@@ -376,11 +376,11 @@ export async function listOnboarding(db: QueryDatabase): Promise<Response> {
           formSubmittedAt: iso(row.form_submitted_at),
         }
       })
-    const order = ['ready_unavailable', 'waiting_bank', 'not_on_line', 'ready']
+    const order = ['ready_unavailable', 'not_on_line', 'ready']
     list.sort((a, b) => order.indexOf(a.stage) - order.indexOf(b.stage) || a.name.localeCompare(b.name))
     const count = (stage: string) => list.filter((item) => item.stage === stage).length
     return json(200, {
-      counts: { ready: count('ready'), waitingBank: count('waiting_bank'), readyUnavailable: count('ready_unavailable'), notOnLine: count('not_on_line'), unlinkedWaiting: waiting },
+      counts: { ready: count('ready'), readyUnavailable: count('ready_unavailable'), notOnLine: count('not_on_line'), unlinkedWaiting: waiting },
       photographers: list,
     })
   } catch (error) {
@@ -388,7 +388,7 @@ export async function listOnboarding(db: QueryDatabase): Promise<Response> {
   }
 }
 
-/** Sends (or re-sends) the onboarding to a photographer on LINE: the bank-details card if payout details are missing, otherwise "You're all set". */
+/** Sends (or re-sends) the onboarding to a photographer on LINE: the "You're all set" card (bank details are asked after the first job). */
 export async function sendPhotographerOnboarding(req: Request, db: QueryDatabase): Promise<Response> {
   const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
   if (!/^\d{1,15}$/.test(id)) return json(404, { error: 'Photographer not found.' })
@@ -411,7 +411,7 @@ export async function sendPhotographerOnboarding(req: Request, db: QueryDatabase
       throw error
     }
     await markOnboardingSent(db, { photographerId: id }, true)
-    return json(200, { ok: true, sent: (await sqlLineStore(db).payoutComplete(id)) ? 'all-set' : 'bank-details' })
+    return json(200, { ok: true, sent: 'all-set' })
   } catch (error) {
     return saveFailed('photographer onboarding', error)
   }

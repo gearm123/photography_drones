@@ -146,7 +146,7 @@ assert.equal(/[\u0E01-\u0E3A\u0E40-\u0E5B]/.test(text({ kind: 'refunded' }, 'en'
 // ---- Payout hold: every payout query leaves out jobs inside the window or with an open report ----
 {
   const seen: string[] = []
-  const spy: QueryDatabase = { async sql(strings) { const sql = strings.join('?'); seen.push(sql); return sql.includes('INSERT INTO photographer_payouts') ? [{ id: 1, currency: 'THB' }] : [] } }
+  const spy: QueryDatabase = { async sql(strings) { const sql = strings.join('?'); seen.push(sql); return sql.includes('INSERT INTO photographer_payouts') ? [{ id: 1, currency: 'THB' }] : sql.includes('SELECT method FROM') ? [{ method: 'bank' }] : [] } }
   process.env.PAYOUT_ENCRYPTION_KEY = 'a-long-enough-test-key-123'
   await listPayouts(new Request('http://x/api/admin/payouts?from=2026-12-01&to=2026-12-31'), spy)
   await exportWiseBatch(new Request('http://x/api/admin/payouts/wise-export?from=2026-12-01&to=2026-12-31'), spy)
@@ -160,7 +160,7 @@ assert.equal(/[\u0E01-\u0E3A\u0E40-\u0E5B]/.test(text({ kind: 'refunded' }, 'en'
 // ---- No dates: everything payable and unpaid, whatever its completion date ----
 {
   const seen: { sql: string; values: unknown[] }[] = []
-  const spy: QueryDatabase = { async sql(strings, ...values) { const sql = strings.join('?'); seen.push({ sql, values }); return sql.includes('INSERT INTO photographer_payouts') ? [{ id: 1, currency: 'THB' }] : [] } }
+  const spy: QueryDatabase = { async sql(strings, ...values) { const sql = strings.join('?'); seen.push({ sql, values }); return sql.includes('INSERT INTO photographer_payouts') ? [{ id: 1, currency: 'THB' }] : sql.includes('SELECT method FROM') ? [{ method: 'bank' }] : sql.includes('SELECT method FROM') ? [{ method: 'bank' }] : [] } }
   assert.equal((await listPayouts(new Request('http://x/api/admin/payouts'), spy)).status, 200)
   assert.equal(seen[0]!.values.slice(0, 2).every((value) => value === null), true, 'no date bounds sent')
   const wise = (await (await exportWiseBatch(new Request('http://x/api/admin/payouts/wise-export'), spy)).json()) as { asOf: string; reference: string }

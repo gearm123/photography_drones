@@ -5,7 +5,7 @@ import {
   type BookingRec, type Candidate, type Deps, type Messenger,
 } from './dispatchEngine.ts'
 import { lineSignatureIsValid, type LineApi, type LineMessage } from './line.ts'
-import { allSetCard, bankDetailsCard, both, completeCard, jobFlex, localize, noShowCard, offerFlex, sessionCard, sessionReminder, shareLocationReply, text, welcomeCard, withQuickReply, type Lang, type Pay } from './lineFlex.ts'
+import { allSetCard, bankReminderCard, both, completeCard, completeNoBankCard, jobFlex, localize, noShowCard, offerFlex, sessionCard, sessionReminder, shareLocationReply, text, welcomeCard, withQuickReply, type Lang, type Pay } from './lineFlex.ts'
 
 /** `language` is 'th' unless they chose English; 'both' only appears in tests. */
 export type Person = { id: string; name: string; language: Lang }
@@ -57,6 +57,11 @@ export type LineStore = {
   /** In-progress sessions that end within 10 minutes and were not reminded yet. */
   dueSessionReminders(now: number): Promise<{ booking: BookingRec; userId: string; language: Lang }[]>
   markSessionReminded(bookingId: string): Promise<void>
+  /** The "add your bank account" card went out after a completed job (first time only). */
+  markBankPrompted(photographerId: string): Promise<void>
+  /** Linked photographers still without payout details whose bank card went out 24 hours ago or more, and who had no reminder yet. */
+  dueBankReminders(now: number): Promise<{ photographerId: string; userId: string; language: Lang }[]>
+  markBankReminded(photographerId: string): Promise<void>
   /** En route, arrived 15 minutes ago or more, no PIN yet, and not prompted yet. */
   dueNoShowPrompts(now: number): Promise<{ booking: BookingRec; userId: string; language: Lang }[]>
   markNoShowPrompted(bookingId: string): Promise<void>
@@ -89,7 +94,7 @@ export function lineMessenger(base: Messenger, line: LineApi, store: Pick<LineSt
 }
 
 /** Pushes the 2 hour reminder for scheduled jobs. Called by the scheduled job. */
-export async function sendReminders(store: LineStore, line: LineApi, now: number): Promise<number> {
+export async function sendReminders(store: LineStore, line: LineApi, now: number, siteUrl = ''): Promise<number> {
   const due = await store.dueReminders(now)
   for (const { booking, userId, language } of due) {
     await line.push(userId, localize([text(both('Reminder: your job starts within 2 hours.', 'เตือนความจำ: งานของคุณเริ่มภายใน 2 ชั่วโมง')), jobFlex(booking, now, dispatchConfig.customerNoShowAfterMs, await store.pay(booking))], language))
@@ -105,7 +110,13 @@ export async function sendReminders(store: LineStore, line: LineApi, now: number
     await line.push(userId, localize([noShowCard(booking)], language))
     await store.markNoShowPrompted(booking.id)
   }
-  return due.length + ending.length + waiting.length
+  const bank = siteUrl ? await store.dueBankReminders(now) : []
+  for (const { photographerId, userId, language } of bank) {
+    const earned = await store.earnings(photographerId)
+    await line.push(userId, localize([bankReminderCard({ amount: earned.unpaid, currency: earned.currency }, payoutLink(siteUrl, await store.createPayoutToken(photographerId)))], language))
+    await store.markBankReminded(photographerId)
+  }
+  return due.length + ending.length + waiting.length + bank.length
 }
 
 // ---- The webhook ----
@@ -165,10 +176,9 @@ export const languageChooser = (onboarding: boolean): LineMessage =>
     { type: 'postback', label: 'English', data: `a=lang&l=en${onboarding ? '&o=1' : ''}`, displayText: 'English' },
   ])
 
-/** The card after the language choice: the payout form link, or the "how jobs work" card when payout details are already on file. */
-export async function onboardingMessage(store: Pick<LineStore, 'payoutComplete' | 'createPayoutToken'>, person: Person, siteUrl: string): Promise<LineMessage> {
-  if (await store.payoutComplete(person.id)) return allSetCard()
-  return bankDetailsCard(person.name, payoutLink(siteUrl, await store.createPayoutToken(person.id)))
+/** The card after linking: "You're all set". Bank details are asked after the first completed job. */
+export async function onboardingMessage(_store?: unknown, _person?: unknown, _siteUrl?: string): Promise<LineMessage> {
+  return allSetCard()
 }
 
 /** "LINK <token>", the message the personal link opens in the chat. */
@@ -335,7 +345,11 @@ async function handlePostback(ctx: BotContext, person: Person, userId: string, d
   if (action === 'notyet') return refreshed(ctx, bookingId)
   if (action === 'done') {
     if (!(await completeBooking(ctx.deps, bookingId))) return [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
-    return [completeCard(await ctx.store.pay(booking), ctx.deps.now())]
+    const pay = await ctx.store.pay(booking)
+    if (await ctx.store.payoutComplete(person.id)) return [completeCard(pay, ctx.deps.now())]
+    // No payout details yet: the same card, with the button to add the bank account.
+    await ctx.store.markBankPrompted(person.id)
+    return [completeNoBankCard(pay, ctx.deps.now(), payoutLink(ctx.siteUrl, await ctx.store.createPayoutToken(person.id)))]
   }
   return []
 }

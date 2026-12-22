@@ -115,6 +115,8 @@ export async function markPaid(req: Request, db: QueryDatabase, receipt: Receipt
   if (!/^\d{1,15}$/.test(id) || (from !== null && !isDate(from)) || (to !== null && !isDate(to)) || (isDate(from) && isDate(to) && from > to) || !isDate(paidOn)) return json(400, { error: 'Send paidOn as YYYY-MM-DD; from and to are optional dates.' })
   if (reference.length < 2 || reference.length > 80) return json(400, { error: 'Enter the payment reference.' })
   try {
+    // Jobs of a photographer without payout details stay unpaid until they add them.
+    if (rows(await db.sql`SELECT method FROM photographer_payout_methods WHERE photographer_id = ${Number(id)}`).length === 0) return json(409, { error: 'Waiting for bank details: this photographer has not added a payout method yet.' })
     const created = rows(await db.sql`
       INSERT INTO photographer_payouts (photographer_id, amount, currency, reference, paid_on, period_from, period_to)
       SELECT ${Number(id)}, 0, COALESCE(max(currency), 'THB'), ${reference}, ${paidOn}::date, COALESCE(${from}::date, min((created_at AT TIME ZONE 'Asia/Bangkok')::date), ${paidOn}::date), COALESCE(${to}::date, ${paidOn}::date)

@@ -376,7 +376,6 @@ export function PhotographerDispatchControls({ id }: { id: string }) {
               Resend payout link
             </button>
           </p>
-          {info.payoutComplete ? null : <p className="mt-1 text-clay">Not receiving job offers: missing payout details.</p>}
           {notice ? <p role="status" className="mt-1 text-muted">{notice}</p> : null}
           <p className="mt-2 text-muted">
             Accepted {info.accepted} · Declined {info.declined} · Ignored {info.ignored} · Cancelled after accepting {info.cancelledAfterAccept} · Photographer no-shows {info.noShowByPhotographer}

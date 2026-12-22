@@ -146,4 +146,10 @@ assert.equal(noLine.receiptSent, false)
 await sendPayoutReceipt(line, 'U2', { amount: 1, currency: 'THB', reference: 'r1', paidOn: '2026-12-20', jobs: 1, methodLabel: '' })
 assert.equal(pushed.length, 2)
 
+// A photographer without payout details stays unpaid: waiting for bank details.
+const noBankDb: QueryDatabase = { async sql() { return [] } }
+const waitingPaid = await markPaid(new Request('http://x/api/admin/payouts/9/pay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference: 'KBANK-9', paidOn: '2026-12-20' }) }), noBankDb, { line: null, lineUserOf: async () => null })
+assert.equal(waitingPaid.status, 409)
+assert.ok(((await waitingPaid.json()) as { error: string }).error.startsWith('Waiting for bank details'))
+
 console.log('earnings checks passed')

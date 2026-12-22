@@ -145,7 +145,7 @@ export function PayoutsAdmin() {
           )}
           {batch.missing.length > 0 ? (
             <p className="mt-3 text-clay">
-              Missing bank details, not in the file: {batch.missing.map((item) => `${item.name} (${item.owed.toLocaleString('en')} THB, ${item.jobs} jobs)`).join(' · ')}
+              Waiting for bank details, not in the file: {batch.missing.map((item) => `${item.name} (${item.owed.toLocaleString('en')} THB, ${item.jobs} jobs)`).join(' · ')}
             </p>
           ) : null}
         </div>
@@ -161,7 +161,7 @@ export function PayoutsAdmin() {
         <p className="mt-6 text-muted">Nothing is owed in this range.</p>
       ) : (
         <ul className="mt-6 space-y-3">
-          {data.balances.map((row) => (
+          {[...data.balances].sort((a, b) => Number(!a.payoutMethod) - Number(!b.payoutMethod)).map((row) => (
             <li key={row.photographerId} className="rounded-[1.4rem] border border-line bg-foam p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <p className="text-lg font-medium">{row.name}</p>
@@ -174,7 +174,7 @@ export function PayoutsAdmin() {
                   ? row.payoutMethod.details
                     ? `${row.payoutMethod.label}: ${row.payoutMethod.details.accountName}, ${row.payoutMethod.details.accountNumber}${row.payoutMethod.details.bankName ? `, ${row.payoutMethod.details.bankName}` : ''}`
                     : `${row.payoutMethod.label} (details cannot be read)`
-                  : 'No payout method yet.'}
+                  : 'Waiting for bank details. Unpaid until the photographer adds them (not in the Wise export).'}
                 {row.lastPayout ? ` · Last payout ${row.lastPayout.amount} ${row.lastPayout.currency} on ${row.lastPayout.paidOn} (${row.lastPayout.reference})` : ''}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -189,9 +189,9 @@ export function PayoutsAdmin() {
                 >
                   Edit payout method
                 </button>
-                <button type="button" className={buttonClass} onClick={() => { setPaying(row.photographerId); setEditing(null); setPay({ reference: '', paidOn: today() }) }}>
+                {row.payoutMethod ? <button type="button" className={buttonClass} onClick={() => { setPaying(row.photographerId); setEditing(null); setPay({ reference: '', paidOn: today() }) }}>
                   Mark paid
-                </button>
+                </button> : null}
               </div>
               {editing === row.photographerId ? (
                 <form

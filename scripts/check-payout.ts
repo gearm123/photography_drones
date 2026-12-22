@@ -104,7 +104,7 @@ assert.ok(stored.enc.startsWith('v1:') && !stored.enc.includes('1234567890'), 's
 assert.equal((JSON.parse(decryptText(stored.enc, process.env.PAYOUT_ENCRYPTION_KEY!)) as PayoutDetails).accountNumber, '1234567890')
 assert.equal(pushed.length, 1)
 assert.equal(pushed[0]!.to, 'UADA')
-assert.ok(pushed[0]!.text.includes("You're all set! How jobs work") && !/[\u0E01-\u0E3A\u0E40-\u0E5B]/.test(pushed[0]!.text), 'the how-jobs-work card follows the saved form, in the photographer\'s language')
+assert.ok(pushed[0]!.text.includes('Bank account saved') && !/[\u0E01-\u0E3A\u0E40-\u0E5B]/.test(pushed[0]!.text), 'a short confirmation follows the saved bank form, in the photographer\'s language')
 assert.equal((await post({ token, ...good })).status, 410, 'the link works once')
 assert.equal((await get(token)).status, 410)
 
