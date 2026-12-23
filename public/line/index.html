@@ -20,16 +20,15 @@
       ol{list-style:none;margin:1.25rem 0;padding:0;text-align:left}
       li{padding:.6rem .9rem;margin-top:.5rem;background:#fff;border-radius:.75rem}
       a.go{display:block;background:#06c755;color:#fff;font-size:1.25rem;font-weight:700;text-decoration:none;padding:1.1rem;border-radius:999px}
+      .body .fallback{margin-top:.75rem;font-size:.9rem}
+      .fallback a{color:inherit}
       .body .hint{margin-top:1rem;font-size:.9rem}
       .qr{display:none;margin:1.5rem auto 0;background:#fff;padding:.5rem;border-radius:.75rem}
       @media (min-width:769px){.qr{display:block}}
-      #wait{padding:45vh 1.25rem 0;margin:0}
-      #card{display:none}
     </style>
   </head>
   <body>
     <main>
-      <p id="wait">กำลังเปิด LINE…</p>
       <div id="card">
         <img class="cover" src="/images/tripframe-line-cover.png" width="1080" height="878" alt="รับสมัครช่างภาพ Tripframe" />
         <img class="logo" src="/images/tripframe-line-logo.png" width="96" height="96" alt="โลโก้ Tripframe" />
@@ -42,7 +41,8 @@
             <li>2. กด 'เพิ่มเพื่อน' (Add friend)</li>
             <li>3. กรอกชื่อและเบอร์โทร เสร็จแล้ว!</li>
           </ol>
-          <a class="go" id="open" href="https://line.me/R/ti/p/@955tdsfq">เปิด LINE เพื่อสมัคร</a>
+          <a class="go" id="open" href="https://line.me/R/ti/p/%40955tdsfq">เปิด LINE เพื่อสมัคร</a>
+          <p class="fallback"><a id="fallback" href="https://line.me/R/ti/p/%40955tdsfq">ถ้าไม่เปิด กดที่นี่</a></p>
           <p class="hint">ถ้าไม่เปิด: กด ⋯ มุมขวาบน แล้วเลือก 'เปิดในเบราว์เซอร์'</p>
           <img class="qr" src="/images/line-qr.svg" width="160" height="160" loading="lazy" alt="QR code เพิ่ม Tripframe ใน LINE" />
         </div>
@@ -50,17 +50,29 @@
     </main>
     <script>
       (function () {
-        var web = 'https://line.me/R/ti/p/@955tdsfq'
         var ua = navigator.userAgent
-        var app = web
-        if (/Android/i.test(ua)) app = 'intent://ti/p/@955tdsfq#Intent;scheme=line;package=jp.naver.line.android;S.browser_fallback_url=https%3A%2F%2Fline.me%2FR%2Fti%2Fp%2F%40955tdsfq;end'
-        else if (/iPhone|iPad|iPod/i.test(ua)) app = 'line://ti/p/@955tdsfq'
-        document.getElementById('open').href = app
-        if (app !== web) location.href = app
-        setTimeout(function () {
-          document.getElementById('wait').style.display = 'none'
-          document.getElementById('card').style.display = 'block'
-        }, 1500)
+        var platform = /Android/i.test(ua) ? 'android' : /iPhone|iPad|iPod/i.test(ua) ? 'iphone' : 'other'
+        var inApp = /FBAN|FBAV|FB_IAB/.test(ua) ? 'facebook' : /Instagram/i.test(ua) ? 'instagram' : 'other'
+        function send(event) {
+          if (navigator.sendBeacon) navigator.sendBeacon('/api/line-page-event', JSON.stringify({ event: event, platform: platform, inApp: inApp }))
+        }
+        var open = document.getElementById('open')
+        if (platform === 'android') open.href = 'intent://ti/p/@955tdsfq#Intent;scheme=line;package=jp.naver.line.android;S.browser_fallback_url=https%3A%2F%2Fline.me%2FR%2Fti%2Fp%2F%40955tdsfq;end'
+        var tappedAt = 0
+        var left = false
+        function tap() {
+          tappedAt = Date.now()
+          send('tap')
+        }
+        open.addEventListener('click', tap)
+        document.getElementById('fallback').addEventListener('click', tap)
+        document.addEventListener('visibilitychange', function () {
+          if (!left && document.visibilityState === 'hidden' && tappedAt && Date.now() - tappedAt <= 3000) {
+            left = true
+            send('left')
+          }
+        })
+        send('view')
       })()
     </script>
   </body>

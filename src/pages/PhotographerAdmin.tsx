@@ -119,12 +119,15 @@ async function readError(response: Response) {
 export function PhotographerAdmin({
   photographers: everyone,
   lineDaily = [],
+  lineEvents = [],
   onUpdated,
   onRemoved,
 }: {
   photographers: PhotographerRecord[]
   /** New applications made in LINE per day, newest first. */
   lineDaily?: { date: string; count: number }[]
+  /** /line bridge page events over the last 7 days. */
+  lineEvents?: { platform: string; event: string; count: number }[]
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
@@ -157,7 +160,17 @@ export function PhotographerAdmin({
     () => (filter === 'all' ? inCountry : inCountry.filter((lead) => lead.status === filter)).filter((lead) => inReadinessView(ready, info[lead.id])),
     [filter, inCountry, ready, info],
   )
-  const selected = inCountry.find((lead) => lead.id === selectedId) ?? visible[0] ?? null
+  // The application on screen stays open when a refresh moves it out of the current filters.
+  const [openId, setOpenId] = useState<string | null>(null)
+  const held = openId === selectedId ? photographers.find((lead) => lead.id === openId) : undefined
+  const selected = inCountry.find((lead) => lead.id === selectedId) ?? held ?? visible[0] ?? null
+  const showList = visible.length > 0 || Boolean(held)
+  const shownId = showList ? (selected?.id ?? null) : null
+  // Pin what is shown, so a newly arrived application cannot take its place.
+  if (shownId && (shownId !== selectedId || shownId !== openId)) {
+    setSelectedId(shownId)
+    setOpenId(shownId)
+  }
   const countryOptions: { value: 'all' | Country; label: string; count: number }[] = [
     { value: 'all', label: 'All', count: photographers.length },
     ...countries
@@ -191,6 +204,17 @@ export function PhotographerAdmin({
       <p className="mt-4 text-sm text-muted">
         New LINE applications per day: {lineDaily.length === 0 ? 'none yet' : lineDaily.map((day) => `${day.date.slice(5)}: ${day.count}`).join(' · ')}
       </p>
+      <div className="mt-2 text-sm text-muted">
+        <p>LINE page, last 7 days:</p>
+        {[['iphone', 'iPhone'], ['android', 'Android']].map(([platform, label]) => {
+          const count = (event: string) => lineEvents.find((item) => item.platform === platform && item.event === event)?.count ?? 0
+          return (
+            <p key={platform}>
+              {label}: {count('view')} views · {count('tap')} taps · {count('left')} left
+            </p>
+          )
+        })}
+      </div>
       <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter by country">
         {countryOptions.map((item) => {
           const active = country === item.value
@@ -200,7 +224,10 @@ export function PhotographerAdmin({
               type="button"
               aria-pressed={active}
               className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${active ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
-              onClick={() => setCountry(item.value)}
+              onClick={() => {
+                setOpenId(null)
+                setCountry(item.value)
+              }}
             >
               {item.label}
               <span className="ml-2 text-xs opacity-70">{item.count}</span>
@@ -221,7 +248,10 @@ export function PhotographerAdmin({
               type="button"
               aria-pressed={active}
               className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${active ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
-              onClick={() => setFilter(item.value)}
+              onClick={() => {
+                setOpenId(null)
+                setFilter(item.value)
+              }}
             >
               {item.label}
               <span className="ml-1 text-xs opacity-70">({count})</span>
@@ -236,7 +266,10 @@ export function PhotographerAdmin({
             type="button"
             aria-pressed={ready === item.value}
             className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${ready === item.value ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
-            onClick={() => setReady(item.value)}
+            onClick={() => {
+              setOpenId(null)
+              setReady(item.value)
+            }}
           >
             {item.label}
           </button>
@@ -254,7 +287,7 @@ export function PhotographerAdmin({
           {duplicateNotice}
         </p>
       ) : null}
-      {visible.length === 0 ? (
+      {!showList ? (
         <p className="mt-8 text-muted">
           {filter === 'all' ? 'No photographer applications yet.' : `No ${statusLabel(filter).toLowerCase()} applications.`}
         </p>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
 import { DispatchAdmin, UnlinkedLineUsers } from './DispatchAdmin.tsx'
@@ -22,6 +22,7 @@ type LeadsResponse = {
   travelers: TravelerLead[]
   photographers: PhotographerLead[]
   lineApplicationsPerDay?: { date: string; count: number }[]
+  linePageEvents?: { platform: string; event: string; count: number }[]
 }
 
 const fieldClass =
@@ -104,6 +105,29 @@ export function AdminPage() {
     }
   }, [signedIn])
 
+  // Counts local saves and removals, so a refresh that started before one cannot undo it.
+  const changes = useRef(0)
+  useEffect(() => {
+    if (!signedIn) return
+    let active = true
+    const timer = window.setInterval(async () => {
+      const before = changes.current
+      try {
+        const response = await fetch('/api/admin/leads', { headers: { Accept: 'application/json' } })
+        // A failed refresh keeps what is on screen, including any unsaved edits.
+        if (!response.ok) return
+        const next = (await readJson(response)) as unknown as LeadsResponse
+        if (active && before === changes.current) setLeads((current) => (current ? next : current))
+      } catch {
+        // Try again on the next tick.
+      }
+    }, 60_000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [signedIn])
+
   async function onLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSubmitting(true)
@@ -139,6 +163,7 @@ export function AdminPage() {
   }
 
   function replacePhotographer(photographer: PhotographerRecord) {
+    changes.current += 1
     setLeads((current) =>
       current
         ? {
@@ -150,6 +175,7 @@ export function AdminPage() {
   }
 
   function removePhotographer(id: string) {
+    changes.current += 1
     setLeads((current) =>
       current ? { ...current, photographers: current.photographers.filter((item) => item.id !== id) } : current,
     )
@@ -317,7 +343,7 @@ function LeadLists({
             <UnlinkedLineUsers />
           </div>
         </section>
-        <PhotographerAdmin photographers={leads.photographers} lineDaily={leads.lineApplicationsPerDay} onUpdated={onUpdated} onRemoved={onRemoved} />
+        <PhotographerAdmin photographers={leads.photographers} lineDaily={leads.lineApplicationsPerDay} lineEvents={leads.linePageEvents} onUpdated={onUpdated} onRemoved={onRemoved} />
       </div>
     </>
   )

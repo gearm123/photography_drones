@@ -71,11 +71,17 @@ export default async function handler(req: Request): Promise<Response> {
       SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS day, count(*) AS n FROM photographer_leads
       WHERE source = 'line' AND created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1 DESC
     `
+    // The /line bridge page over the last 7 days.
+    const pageEvents = await db.sql<LeadRow>`
+      SELECT platform, event, count(*) AS n FROM line_page_events
+      WHERE created_at > now() - interval '7 days' GROUP BY 1, 2
+    `
     const mapped = (Array.isArray(photographers) ? photographers : []).map(mapPhotographer)
     return json(200, {
       travelers: (Array.isArray(travelers) ? travelers : []).map(mapTraveler),
       photographers: mapped,
       lineApplicationsPerDay: (Array.isArray(perDay) ? perDay : []).map((row) => ({ date: text(row.day).slice(0, 10), count: Number(row.n) })),
+      linePageEvents: (Array.isArray(pageEvents) ? pageEvents : []).map((row) => ({ platform: text(row.platform), event: text(row.event), count: Number(row.n) })),
     })
   } catch (error) {
     return saveFailed('admin leads', error)
