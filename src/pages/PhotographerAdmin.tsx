@@ -210,7 +210,7 @@ export function PhotographerAdmin({
           const count = (event: string) => lineEvents.find((item) => item.platform === platform && item.event === event)?.count ?? 0
           return (
             <p key={platform}>
-              {label}: {count('view')} views · {count('tap')} taps · {count('left')} left
+              {label}: {count('view')} views · {count('stay')} stayed · {count('tap')} taps · {count('left')} left
             </p>
           )
         })}

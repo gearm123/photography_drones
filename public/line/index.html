@@ -2,7 +2,7 @@
 <html lang="th">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>สมัครช่างภาพ · Tripframe</title>
     <meta name="robots" content="noindex" />
     <meta property="og:title" content="สมัครช่างภาพ · Tripframe" />
@@ -25,6 +25,13 @@
       .body .hint{margin-top:1rem;font-size:.9rem}
       .qr{display:none;margin:1.5rem auto 0;background:#fff;padding:.5rem;border-radius:.75rem}
       @media (min-width:769px){.qr{display:block}}
+      .body .note{margin:0 0 .5rem;font-size:.85rem}
+      @media (max-width:768px){
+        body{padding-bottom:calc(10rem + env(safe-area-inset-bottom))}
+        .cover{height:180px;object-fit:cover;object-position:50% 18%}
+        .cta{position:fixed;left:0;right:0;bottom:0;z-index:1;background:#fdf8f0;box-shadow:0 -2px 10px rgba(20,84,74,.12);padding:.6rem 1.25rem calc(.75rem + env(safe-area-inset-bottom))}
+        .cta a.go{max-width:27.5rem;margin:0 auto}
+      }
     </style>
   </head>
   <body>
@@ -41,7 +48,10 @@
             <li>2. กด 'เพิ่มเพื่อน' (Add friend)</li>
             <li>3. กรอกชื่อและเบอร์โทร เสร็จแล้ว!</li>
           </ol>
-          <a class="go" id="open" href="https://line.me/R/ti/p/%40955tdsfq">เปิด LINE เพื่อสมัคร</a>
+          <div class="cta">
+            <p class="note">ถ้ามีข้อความแจ้งว่ากำลังออกจากแอป ให้กด 'ดำเนินการต่อ'</p>
+            <a class="go" id="open" href="https://line.me/R/ti/p/%40955tdsfq">เปิด LINE เพื่อสมัคร</a>
+          </div>
           <p class="fallback"><a id="fallback" href="https://line.me/R/ti/p/%40955tdsfq">ถ้าไม่เปิด กดที่นี่</a></p>
           <p class="hint">ถ้าไม่เปิด: กด ⋯ มุมขวาบน แล้วเลือก 'เปิดในเบราว์เซอร์'</p>
           <img class="qr" src="/images/line-qr.svg" width="160" height="160" loading="lazy" alt="QR code เพิ่ม Tripframe ใน LINE" />
@@ -67,12 +77,31 @@
         open.addEventListener('click', tap)
         document.getElementById('fallback').addEventListener('click', tap)
         document.addEventListener('visibilitychange', function () {
-          if (!left && document.visibilityState === 'hidden' && tappedAt && Date.now() - tappedAt <= 3000) {
+          if (!left && document.visibilityState === 'hidden' && tappedAt && Date.now() - tappedAt <= 20000) {
             left = true
             send('left')
           }
         })
         send('view')
+        // "stay" goes out once, after 3 seconds of visible time in total.
+        var seen = 0
+        var since = 0
+        var timer = 0
+        function watch() {
+          if (document.visibilityState === 'hidden') {
+            if (since) seen += Date.now() - since
+            since = 0
+            clearTimeout(timer)
+          } else if (!since && seen < 3000) {
+            since = Date.now()
+            timer = setTimeout(function () {
+              seen = 3000
+              send('stay')
+            }, 3000 - seen)
+          }
+        }
+        document.addEventListener('visibilitychange', watch)
+        watch()
       })()
     </script>
   </body>

@@ -1,7 +1,7 @@
 import type { Config } from '@netlify/functions'
 import { database, json, saveFailed } from './leadHttp.ts'
 
-const events = ['view', 'tap', 'left']
+const events = ['view', 'stay', 'tap', 'left']
 const platforms = ['iphone', 'android', 'other']
 const inApps = ['facebook', 'instagram', 'other']
 
