@@ -428,6 +428,11 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse) {
   assert.equal(running.photographerCheckedInAt, '2026-12-20T03:05:00.000Z')
   assert.equal(running.sessionStartedAt, '2026-12-20T03:10:00.000Z')
   assert.equal(running.sessionEndsAt, '2026-12-20T05:10:00.000Z')
+  // The search timer counts from the search, falling back to payment and then creation.
+  const times = { created_at: '2026-12-20T01:00:00Z', paid_at: '2026-12-20T01:05:00Z' }
+  assert.equal(summary({ ...base, ...times, dispatch_started_at: '2026-12-20T01:06:00Z' }).searchStartedAt, '2026-12-20T01:06:00.000Z')
+  assert.equal(summary({ ...base, ...times }).searchStartedAt, '2026-12-20T01:05:00.000Z')
+  assert.equal(summary({ ...base, created_at: times.created_at }).searchStartedAt, '2026-12-20T01:00:00.000Z')
 }
 
 // The PayPal return link carries our token as `bt`: PayPal adds its own `token` (the order id) next to it.

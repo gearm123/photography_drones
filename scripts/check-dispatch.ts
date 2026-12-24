@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { inBookingView, inReadinessView, isTestAccount } from '../src/lib/adminViews.ts'
 import { dispatchAction, listDispatch } from '../netlify/functions/adminDispatchApi.ts'
 import { paypalWebhook } from '../netlify/functions/paypalWebhookApi.ts'
-import { sqlPayments } from '../netlify/functions/dispatchStore.ts'
+import { logMessenger, sqlPayments } from '../netlify/functions/dispatchStore.ts'
+import { lineMessenger } from '../netlify/functions/lineBot.ts'
 import {
   acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, manualAssign, photographerArrived, photographerAtLocation,
   photographerCancels, ranked, retryPayment, tick,
@@ -535,7 +536,7 @@ assert.equal((await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)).
     let marked = false
     const db = {
       async sql(strings: TemplateStringsArray) {
-        if (!strings.join('?').includes('SET hold_renewal_at')) return [{ name: 'Ada' }]
+        if (!strings.join('?').includes('SET hold_renewal_at')) return []
         if (marked) return []
         marked = true
         return [{ id: 1, reference: 'TF-1', customer_name: 'Tess', authorization_id: 'AUTH', total_amount: 3000, currency: 'THB', start_at: new Date(clock), service: 'drone' }]
@@ -545,10 +546,39 @@ assert.equal((await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)).
     if (status === 200) await payments.renewHold('1')
     else await assert.rejects(payments.renewHold('1'), /reauthorize returned 422/)
     await payments.renewHold('1')
-    assert.deepEqual(calls, status === 200 ? ['reauthorize'] : ['reauthorize', 'Payment problem: Tripframe booking TF-1: Tess'])
+    // No email here: the engine's admin alert is the only one.
+    assert.deepEqual(calls, ['reauthorize'])
   }
   globalThis.fetch = realFetch
   for (const key of ['PAYPAL_ENV', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET']) delete process.env[key]
+}
+
+// ---- Admin alerts are saved to the outbox and emailed; a failed email is only logged ----
+{
+  const realFetch = globalThis.fetch
+  const realError = console.error
+  const logged: string[] = []
+  console.error = (message: string) => { logged.push(message) }
+  for (const outcome of [200, 500, 'throws'] as const) {
+    logged.length = 0
+    const saved: unknown[][] = []
+    const posted: URLSearchParams[] = []
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      posted.push(new URLSearchParams(String(init?.body)))
+      if (outcome === 'throws') throw new Error('offline')
+      return new Response('', { status: outcome })
+    }) as typeof fetch
+    const base = logMessenger({ async sql(_strings: TemplateStringsArray, ...values: unknown[]) { saved.push(values); return [] } } as never)
+    await base.alertAdmin('Payment problem on TF-1', 'The card hold could not be renewed.')
+    assert.deepEqual(saved, [['admin', 'admin', 'Payment problem on TF-1', 'The card hold could not be renewed.']])
+    assert.equal(posted.length, 1)
+    assert.deepEqual(['form-name', 'subject', 'notes'].map((key) => posted[0].get(key)), ['new-booking', 'Payment problem on TF-1', 'The card hold could not be renewed.'])
+    assert.equal(logged.some((line) => line.startsWith('dispatch alert email failed')), outcome !== 200)
+    // The LINE messenger raises alerts through the same function.
+    assert.equal(lineMessenger(base, {} as never, {} as never, () => clock).alertAdmin, base.alertAdmin)
+  }
+  globalThis.fetch = realFetch
+  console.error = realError
 }
 
 // ---- The new booking notice from the PayPal webhook ----

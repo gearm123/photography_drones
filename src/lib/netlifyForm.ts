@@ -101,6 +101,30 @@ export type BookingNotice = {
   problem?: string
 }
 
+/** An urgent admin alert, sent through the same form so it reaches the same inbox. */
+export async function submitAlertForm(
+  title: string,
+  detail: string,
+  origin: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const site = origin.trim().replace(/\/$/, '') || 'https://photography-invite.netlify.app'
+  const params = new URLSearchParams({ 'form-name': 'new-booking', 'bot-field': '', subject: title, notes: detail })
+
+  try {
+    const response = await fetch(`${site}/forms.html`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+      // A hanging form post must not hold up dispatch.
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!response.ok) return { ok: false, error: `Netlify Forms returned ${response.status}.` }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: 'Netlify Forms could not be reached.' }
+  }
+}
+
 export async function submitBookingForm(
   booking: BookingNotice,
   origin: string,

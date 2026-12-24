@@ -1,11 +1,13 @@
 // The real storage, messenger and payments behind the dispatch engine.
 import { sendBookingPush } from '../../src/lib/expoPush.ts'
+import { submitAlertForm } from '../../src/lib/netlifyForm.ts'
 import { loadPricing, noShowFee } from '../../src/lib/pricing.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
-import { notify } from './bookingApi.ts'
 import { captureBooking, renewHold, voidBooking } from './bookingPayments.ts'
 import { recordLedger } from './earnings.ts'
 import type { BookingRec, Candidate, Deps, Messenger, Offer, Payments, Reliability, Store } from './dispatchEngine.ts'
+
+const siteOrigin = () => process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://photography-invite.netlify.app'
 
 type Row = Record<string, unknown>
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[]) : [])
@@ -222,6 +224,8 @@ export function logMessenger(db: QueryDatabase): Messenger {
     async alertAdmin(subject, detail) {
       console.error(`dispatch alert: ${subject}`)
       await write('admin', 'admin', subject, detail)
+      const sent = await submitAlertForm(subject, detail, siteOrigin())
+      if (!sent.ok) console.error(`dispatch alert email failed: ${sent.error}`)
     },
   }
 }
@@ -238,11 +242,8 @@ export function sqlPayments(db: QueryDatabase): Payments {
     },
     async renewHold(bookingId) {
       const problem = await renewHold(bookingId, db)
-      if (!problem) return
-      const found = rows(await db.sql`SELECT name FROM photographer_leads WHERE id = ${Number(problem.failed.assigned_photographer_id)}`)[0]
-      const origin = process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://photography-invite.netlify.app'
-      await notify(problem.failed, origin, { problem: 'Payment problem', photographer: text(found?.name) })
-      throw new Error(problem.reason)
+      // The engine raises the admin alert, which is also the email.
+      if (problem) throw new Error(problem.reason)
     },
     async noShowFee(booking) {
       const total = Number(rows(await db.sql`SELECT total_amount FROM bookings WHERE id = ${Number(booking.id)}`)[0]?.total_amount ?? 0)

@@ -387,6 +387,8 @@ async function findBooking(req: Request, db: QueryDatabase, tail: number): Promi
 /** Statuses from which the customer may see who their photographer is. */
 const photographerVisible = ['assigned', 'en_route', 'in_progress', 'completed', 'refund_requested', 'completed_no_show', 'confirmed']
 
+const isoOrNull = (value: unknown) => (value == null ? null : new Date(value as string | Date).toISOString())
+
 export function summary(booking: Row, origin = '') {
   const link = booking.status === 'payment_pending' && booking.payment_link ? String(booking.payment_link) : null
   const num = (value: unknown) => (value == null ? null : Number(value))
@@ -413,6 +415,8 @@ export function summary(booking: Row, origin = '') {
     hours: Number(booking.hours),
     mode: String(booking.mode),
     startAt: new Date(booking.start_at as string | Date).toISOString(),
+    // When the current search began (again after a photographer leaves), so the app's search timer survives being reopened.
+    searchStartedAt: isoOrNull(booking.dispatch_started_at ?? booking.authorized_at ?? booking.paid_at ?? booking.created_at),
     regionId: booking.region_id == null ? null : String(booking.region_id),
     location: {
       lat: num(booking.lat),
