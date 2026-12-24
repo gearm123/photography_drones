@@ -1,3 +1,4 @@
+import { photoAnswer, photoQuestion } from '../content/delivery.ts'
 import { supportEmail } from '../content/photographerOffer.ts'
 
 export const en = {
@@ -44,6 +45,8 @@ export const en = {
     eyebrow: 'How it works',
     title: 'Three steps. No scavenger hunt.',
     intro: 'Travelers book online. Photographers apply on this website.',
+    photosQuestion: photoQuestion,
+    photosAnswer: photoAnswer,
     steps: [
       {
         title: 'Request online.',

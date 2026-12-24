@@ -1,5 +1,6 @@
 // The English customer landing pages. Each page has its own wording: do not copy paragraphs between them.
 // Prices are never typed into the text; the page fills them from src/lib/pricing.ts and /api/pricing.
+import { photoAnswer, photoQuestion } from '../content/delivery.ts'
 import type { LandingImageId } from './images.ts'
 
 export type LandingSection = {
@@ -87,6 +88,7 @@ export const landingPages: LandingPageContent[] = [
       { question: 'Can I choose a particular photographer?', answer: 'Not by name. Your booking is offered to approved photographers, and you see who accepted before you meet.' },
       { question: 'Can I cancel?', answer: 'Cancelling is free until a photographer is assigned. After that, a scheduled booking is still free to cancel until 24 hours before it starts, and a “now” booking for 5 minutes. Later, a fee equal to the first-hour price applies.' },
       { question: 'Do you also cover Koh Phangan and Koh Tao?', answer: 'Yes, you can request a session on either island as well as on Koh Samui.' },
+      { question: photoQuestion, answer: photoAnswer },
     ],
     moreTitle: 'Plan your photos',
     closing: { title: 'Ready when you are', body: 'Choose a time and a meeting point, and leave the selfie stick in the room.' },
@@ -149,6 +151,7 @@ export const landingPages: LandingPageContent[] = [
       { question: 'Can we meet at our resort?', answer: 'You can give your resort as the meeting point. Check first that the resort allows a visiting photographer on its grounds or private beach.' },
       { question: 'What if it rains?', answer: 'Samui showers often pass quickly, so a sheltered meeting point helps. If you want to cancel a scheduled session, it is free until 24 hours before the start.' },
       { question: 'What if we are late?', answer: 'Aim to be there on time. The session ends at the booked time, and after 15 minutes of waiting without your PIN the booking can be closed as a no-show, with a fee equal to the first-hour price.' },
+      { question: photoQuestion, answer: photoAnswer },
     ],
     moreTitle: 'More for your family trip',
     closing: { title: 'Get everyone in one photo', body: 'Choose a time your children will enjoy, and let someone else hold the phone or camera.' },
@@ -211,6 +214,7 @@ export const landingPages: LandingPageContent[] = [
       { question: 'Should we book a sunrise the night before?', answer: 'Earlier is better. A start must be at least 4 hours away when you book, and photographers need to see the request.' },
       { question: 'Who will photograph us?', answer: 'An approved photographer who accepts your booking. You see their first name, photo and rating once that happens.' },
       { question: 'What happens if our photographer does not show up?', answer: 'You are not charged. We try to find another, and if we cannot, the booking ends and the hold is released.' },
+      { question: photoQuestion, answer: photoAnswer },
     ],
     moreTitle: 'Keep planning',
     closing: { title: 'An hour for the two of you', body: 'Pick a beach and a time of day, then put your own phones away.' },
@@ -274,6 +278,7 @@ export const landingPages: LandingPageContent[] = [
       { question: 'What does cancelling cost?', answer: 'Nothing before a photographer is assigned, or until 24 hours before a scheduled start. For “now” bookings you have 5 minutes after assignment. After those points the fee is the first-hour price of your service.' },
       { question: 'What if I do not turn up?', answer: 'After your photographer has waited 15 minutes without receiving your PIN, the booking can be closed and the first-hour price charged. The rest of the hold is released.' },
       { question: 'Why does my bank show a pending payment?', answer: 'That is the hold. If the booking ends without a charge it is released, though your bank may take a few days to clear it.' },
+      { question: photoQuestion, answer: photoAnswer },
     ],
     moreTitle: 'Decide what to shoot',
     closing: { title: 'See your total', body: 'Choose the service and hours; the full price appears before you approve anything.' },
@@ -352,6 +357,7 @@ export const landingPages: LandingPageContent[] = [
       { question: 'Which spot is best for sunset?', answer: 'Lipa Noi or Taling Ngam, on the west coast.' },
       { question: 'Can I take photos at the temples?', answer: 'Visitors commonly photograph the grounds. Follow posted signs, dress modestly and ask before photographing monks or worshippers.' },
       { question: 'Can we visit two spots in one session?', answer: 'Yes, when they are close, such as the Big Buddha and Wat Plai Laem, or Hin Ta Hin Yai and Lamai Beach. Allow extra time for the drive.' },
+      { question: photoQuestion, answer: photoAnswer },
     ],
     moreTitle: 'Planning a session',
     closing: { title: 'Found your spot?', body: 'Add it as the meeting point and choose the hour with the light you want.' },

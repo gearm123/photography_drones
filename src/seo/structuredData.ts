@@ -106,7 +106,7 @@ export function homeStructuredData(locale: Locale) {
         url: `${pageUrl}#faq`,
         inLanguage: locale,
         isPartOf: { '@id': `${pageUrl}#webpage` },
-        mainEntity: t.program.questions.map((item) => ({
+        mainEntity: [{ question: t.how.photosQuestion, answer: t.how.photosAnswer }, ...t.program.questions].map((item) => ({
           '@type': 'Question',
           name: item.question,
           acceptedAnswer: {

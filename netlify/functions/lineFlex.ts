@@ -1,5 +1,6 @@
 // LINE message builders. Texts are written once in English and Thai with both(); localize() keeps one side for the photographer's language.
 // Pure functions, so they are easy to test.
+import { photoBrief, photosDueAt } from '../../src/content/delivery.ts'
 import { REFUND_WINDOW_MS } from '../../src/lib/earnings.ts'
 import { serviceTierNames, type ServiceId } from '../../src/lib/pricing.ts'
 import type { BookingRec } from './dispatchEngine.ts'
@@ -123,6 +124,7 @@ export function offerFlex(booking: BookingRec, offerId: string, pay: Pay): LineM
   const place = clipPlain(booking.placeName, 40)
   const infoEn = `${service} · ${booking.hours}h · ${place} · ${whenEn}`
   const infoTh = `${service} · ${booking.hours} ชม. · ${place} · ${whenTh}`
+  const photos = photoBrief(booking.service, booking.hours)
   return {
     type: 'flex',
     altText: clip(both(`New job ${money(pay)}: ${infoEn}`, `งานใหม่ ${money(pay)}: ${infoTh}`), 400),
@@ -135,6 +137,7 @@ export function offerFlex(booking: BookingRec, offerId: string, pay: Pay): LineM
           { type: 'text', text: both('You earn', 'รายได้ของคุณ'), size: 'xs', color: '#888888' },
           { type: 'text', text: money(pay), weight: 'bold', size: '3xl', color: '#14564f' },
           { type: 'text', text: both(infoEn, infoTh), size: 'sm', wrap: true, margin: 'md' },
+          { type: 'text', text: both(photos.en, photos.th), size: 'xs', color: '#888888', wrap: true, margin: 'md' },
         ],
       },
       footer: {
@@ -174,10 +177,11 @@ export function confirmedCard(booking: BookingRec, pay: Pay): LineMessage {
   }
   buttons.push({ label: 'Directions', action: { type: 'uri', label: both('Directions', 'นำทาง'), uri: mapUrl(booking) } })
   buttons.push({ label: 'Arrived', primary: true, action: { ...postback(both("I've arrived", 'ฉันถึงแล้ว'), `a=arrived&b=${booking.id}`), inputOption: 'openKeyboard' } })
+  const photos = photoBrief(booking.service, booking.hours)
   return card(
     both(`Job confirmed: ${who}, ${booking.placeName}. You earn ${money(pay)}.`, `ยืนยันงานแล้ว: ${who}, ${booking.placeName} รายได้ของคุณ ${money(pay)}`),
     both('Job confirmed ✅', 'ยืนยันงานแล้ว ✅'),
-    [who, `📍 ${booking.placeName}`, both(`You earn ${money(pay)}`, `รายได้ของคุณ ${money(pay)}`)],
+    [who, `📍 ${booking.placeName}`, both(`You earn ${money(pay)}`, `รายได้ของคุณ ${money(pay)}`), both(photos.en, photos.th)],
     buttons,
   )
 }
@@ -219,22 +223,35 @@ export function sessionCard(booking: Pick<BookingRec, 'id' | 'hours' | 'sessionS
   )
 }
 
+type Delivered = Pick<BookingRec, 'service' | 'hours' | 'sessionStartedAt'>
+
+/** By when to send the photos, counted from the end of the session. */
+function deliveryReminder(job: Delivered, nowMs: number): string {
+  const due = new Date(photosDueAt(job.service, job.sessionStartedAt ? sessionEnd(job.sessionStartedAt, job.hours).getTime() : nowMs))
+  const format = (locale: string) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Bangkok' }).format(due)
+  const count = photoBrief(job.service, job.hours)
+  return both(
+    `Send the Google Drive link to the customer on WhatsApp by ${format('en-GB')}. ${count.en}`,
+    `ส่งลิงก์ Google Drive ให้ลูกค้าทาง WhatsApp ภายใน ${format('th-TH')} ${count.th}`,
+  )
+}
+
 /** After Finish is confirmed. */
-export function completeCard(pay: Pay, nowMs: number): LineMessage {
+export function completeCard(pay: Pay, nowMs: number, job: Delivered): LineMessage {
   const paidOn = paidOnLine(pay, nowMs)
   return card(
     both(`Job complete. You'll be paid ${money(pay)} on Monday ${nextMondayLabel(nowMs)}. Thank you!`, `งานเสร็จสมบูรณ์ คุณจะได้รับเงิน ${money(pay)} ในวันจันทร์ที่ ${nextMondayLabel(nowMs)} ขอบคุณ!`),
     both('Job complete 🎉', 'งานเสร็จสมบูรณ์ 🎉'),
-    [paidOn, both('Thank you!', 'ขอบคุณ!')],
+    [deliveryReminder(job, nowMs), paidOn, both('Thank you!', 'ขอบคุณ!')],
   )
 }
 
 /** After Finish when no payout details are on file: what they earned, and a button to add the bank account. */
-export function completeNoBankCard(pay: Pay, nowMs: number, link: string): LineMessage {
+export function completeNoBankCard(pay: Pay, nowMs: number, link: string, job: Delivered): LineMessage {
   return card(
     both(`You earned ${money(pay)}! Add your bank account to receive it on Monday ${nextMondayLabel(nowMs)}.`, `คุณได้รับ ${money(pay)}! เพิ่มบัญชีธนาคารเพื่อรับเงินในวันจันทร์ที่ ${nextMondayLabel(nowMs)}`),
     both('Job complete 🎉', 'งานเสร็จสมบูรณ์ 🎉'),
-    [both(`You earned ${money(pay)}! Add your bank account to receive it on Monday ${nextMondayLabel(nowMs)}.`, `คุณได้รับ ${money(pay)}! เพิ่มบัญชีธนาคารเพื่อรับเงินในวันจันทร์ที่ ${nextMondayLabel(nowMs)}`)],
+    [deliveryReminder(job, nowMs), both(`You earned ${money(pay)}! Add your bank account to receive it on Monday ${nextMondayLabel(nowMs)}.`, `คุณได้รับ ${money(pay)}! เพิ่มบัญชีธนาคารเพื่อรับเงินในวันจันทร์ที่ ${nextMondayLabel(nowMs)}`)],
     [{ label: 'Add bank account', primary: true, action: { type: 'uri', label: both('Add bank account', 'เพิ่มบัญชีธนาคาร'), uri: link } }],
   )
 }

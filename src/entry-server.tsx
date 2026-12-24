@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
 import App from './App.tsx'
+import { delivery, photoAnswer, photoQuestion } from './content/delivery.ts'
 import { supportEmail } from './content/photographerOffer.ts'
 import { landingHead } from './landing/head.ts'
 import { LandingPage } from './landing/LandingPage.tsx'
@@ -36,4 +37,4 @@ export function renderLanding(slug: string) {
   }
 }
 
-export { BOOKING_URL, INDEXABLE_LOCALES, SITE_ORIGIN, htmlTag, localeUrl, publicPricing, seoHead, supportEmail }
+export { BOOKING_URL, INDEXABLE_LOCALES, SITE_ORIGIN, htmlTag, localeUrl, publicPricing, seoHead, supportEmail, delivery, photoAnswer, photoQuestion }

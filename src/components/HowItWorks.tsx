@@ -21,6 +21,10 @@ export function HowItWorks() {
             </li>
           ))}
         </ol>
+        <details className="mt-12 border-y border-ink/15 py-4">
+          <summary className="cursor-pointer text-lg font-medium">{t.how.photosQuestion}</summary>
+          <p className="mt-3 text-muted">{t.how.photosAnswer}</p>
+        </details>
       </Reveal>
     </section>
   )

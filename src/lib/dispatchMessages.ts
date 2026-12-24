@@ -1,4 +1,5 @@
 // The messages the admin copies to a photographer by hand: Thai first, English below.
+import { photoBrief } from '../content/delivery.ts'
 import type { DispatchBooking } from './dispatchAdmin.ts'
 
 const islands: Record<string, string> = { 'Koh Samui': 'เกาะสมุย', 'Koh Phangan': 'เกาะพะงัน', 'Koh Tao': 'เกาะเต่า' }
@@ -20,6 +21,7 @@ export function jobOfferText(job: Pick<DispatchBooking, 'region' | 'mode' | 'sta
   const service = services[job.service] ?? { th: job.service, en: job.service }
   const pay = job.photographerPay === null ? null : `${job.photographerPay.toLocaleString('en-US')} ${job.currency}`
   const now = job.mode === 'now'
+  const photos = photoBrief(job.service, job.hours)
   return [
     'มีงานถ่ายภาพ',
     `เกาะ: ${islands[job.region] ?? job.region}`,
@@ -27,6 +29,7 @@ export function jobOfferText(job: Pick<DispatchBooking, 'region' | 'mode' | 'sta
     `ระยะเวลา: ${job.hours} ชั่วโมง`,
     `บริการ: ${service.th}`,
     `ค่าจ้างช่างภาพ: ${pay ?? 'จะแจ้งให้ทราบ'}`,
+    photos.th,
     'สนใจรับงาน ตอบกลับข้อความนี้',
     '',
     'Photo job available',
@@ -35,13 +38,15 @@ export function jobOfferText(job: Pick<DispatchBooking, 'region' | 'mode' | 'sta
     `Hours: ${job.hours}`,
     `Service: ${service.en}`,
     `Your pay: ${pay ?? 'we will tell you'}`,
+    photos.en,
     'Reply to this message if you want the job.',
   ].join('\n')
 }
 
 /** Goes to the assigned photographer. The PIN is never part of it: the customer gives it in person. */
-export function jobDetailsText(job: Pick<DispatchBooking, 'reference' | 'customerName' | 'whatsappUrl' | 'placeName' | 'mapUrl' | 'notes'>): string {
+export function jobDetailsText(job: Pick<DispatchBooking, 'reference' | 'customerName' | 'whatsappUrl' | 'placeName' | 'mapUrl' | 'notes' | 'service' | 'hours'>): string {
   const firstName = job.customerName.trim().split(/\s+/)[0] ?? ''
+  const photos = photoBrief(job.service, job.hours)
   const lines = (labels: string[], ask: string) =>
     [
       `${labels[0]}: ${job.reference}`,
@@ -54,7 +59,9 @@ export function jobDetailsText(job: Pick<DispatchBooking, 'reference' | 'custome
     ].filter(Boolean)
   return [
     ...lines(['หมายเลขการจอง', 'ลูกค้า', 'จุดนัดพบ', 'แผนที่', 'หมายเหตุ'], 'เมื่อพบลูกค้า ให้ขอรหัส PIN 4 หลักจากลูกค้า แล้วส่งให้เราเพื่อเริ่มงาน'),
+    photos.th,
     '',
     ...lines(['Booking', 'Customer', 'Meeting point', 'Map', 'Notes'], 'Ask the customer for their 4-digit PIN when you meet. Send it to us to start the job.'),
+    photos.en,
   ].join('\n')
 }

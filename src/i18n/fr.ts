@@ -1,3 +1,4 @@
+import { delivery } from '../content/delivery.ts'
 import { supportEmail } from '../content/photographerOffer.ts'
 
 import type { Copy } from './en.ts'
@@ -47,6 +48,8 @@ export const fr: Copy = {
     title: 'Trois étapes. Sans chercher partout.',
     intro:
       'Les voyageurs réservent en ligne. Les photographes candidatent sur ce site.',
+    photosQuestion: 'Combien de photos vais-je recevoir, et quand ?',
+    photosAnswer: `Au moins ${delivery.photosPerHour} photos par heure réservée. Les photos prises à l’appareil sont retouchées. Les photos au téléphone arrivent dans les ${delivery.phoneHours} heures après la séance, celles à l’appareil dans les ${delivery.cameraDays} jours. Votre photographe vous envoie un lien Google Drive sur WhatsApp.`,
     steps: [
       {
         title: 'Demandez en ligne.',

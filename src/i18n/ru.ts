@@ -1,3 +1,4 @@
+import { delivery } from '../content/delivery.ts'
 import { supportEmail } from '../content/photographerOffer.ts'
 
 import type { Copy } from './en.ts'
@@ -46,6 +47,8 @@ export const ru: Copy = {
     eyebrow: 'Как это работает',
     title: 'Три шага. Без долгих поисков.',
     intro: 'Путешественники бронируют онлайн. Фотографы подают заявку на этом сайте.',
+    photosQuestion: 'Сколько фотографий я получу и когда?',
+    photosAnswer: `Не менее ${delivery.photosPerHour} фотографий за каждый забронированный час. Фото с камеры проходят обработку. Фото с телефона приходят в течение ${delivery.phoneHours} часов после съёмки, с камеры — в течение ${delivery.cameraDays} дней. Фотограф пришлёт вам ссылку на Google Drive в WhatsApp.`,
     steps: [
       {
         title: 'Оставьте заявку онлайн.',

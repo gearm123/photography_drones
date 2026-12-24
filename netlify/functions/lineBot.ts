@@ -346,10 +346,10 @@ async function handlePostback(ctx: BotContext, person: Person, userId: string, d
   if (action === 'done') {
     if (!(await completeBooking(ctx.deps, bookingId))) return [text(both('Not possible right now.', 'ทำรายการนี้ไม่ได้ในตอนนี้'))]
     const pay = await ctx.store.pay(booking)
-    if (await ctx.store.payoutComplete(person.id)) return [completeCard(pay, ctx.deps.now())]
+    if (await ctx.store.payoutComplete(person.id)) return [completeCard(pay, ctx.deps.now(), booking)]
     // No payout details yet: the same card, with the button to add the bank account.
     await ctx.store.markBankPrompted(person.id)
-    return [completeNoBankCard(pay, ctx.deps.now(), payoutLink(ctx.siteUrl, await ctx.store.createPayoutToken(person.id)))]
+    return [completeNoBankCard(pay, ctx.deps.now(), payoutLink(ctx.siteUrl, await ctx.store.createPayoutToken(person.id)), booking)]
   }
   return []
 }

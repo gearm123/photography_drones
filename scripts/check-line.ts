@@ -226,6 +226,19 @@ assert.deepEqual(flexButtons(offerFlex(booking({ mode: 'scheduled', startAt: new
   assert.equal(richMenu.areas.length, 4)
 }
 
+// The photo terms reach the photographer with the offer, the confirmation and the finished job.
+{
+  const pay = { amount: 1, currency: 'THB' }
+  const job = booking({ service: 'camera', hours: 2, sessionStartedAt: new Date(Date.UTC(2026, 11, 25, 3)) })
+  for (const card of [offerFlex(job, '9', pay), confirmedCard(job, pay), completeCard(pay, clock, job)]) {
+    const [en, th] = [JSON.stringify(localize([card], 'en')), JSON.stringify(localize([card], 'th'))]
+    assert.ok(en.includes('60+, edited, within 5 days') && en.includes('Google Drive') && en.includes('WhatsApp') && en.includes('Send Tripframe the same link before you are paid'))
+    assert.ok(th.includes('อย่างน้อย 60 รูป') && th.includes('ภายใน 5 วัน') && th.includes('ให้ Tripframe ก่อนรับเงิน'))
+  }
+  assert.ok(JSON.stringify(localize([completeCard(pay, clock, job)], 'en')).includes('by 30 Dec'), 'five days after the session ends')
+  assert.ok(JSON.stringify(localize([completeCard(pay, clock, booking({ service: 'phone', hours: 1 }))], 'en')).includes('30+, within 24 hours'))
+}
+
 // ---- A whole job over LINE ----
 const people = [
   { id: '1', name: 'Ada', phone: '+66 81 111 1111', user: null as string | null, language: 'both' as Lang },
@@ -465,7 +478,7 @@ assert.deepEqual([...lineStore.bankPrompted.keys()], ['1'])
 }
 // With bank details on file the card is the plain one.
 {
-  const plain = JSON.stringify(localize([completeCard({ amount: 2600, currency: 'THB' }, clock)], 'both'))
+  const plain = JSON.stringify(localize([completeCard({ amount: 2600, currency: 'THB' }, clock, booking())], 'both'))
   assert.ok(plain.includes('Job complete 🎉') && plain.includes('งานเสร็จสมบูรณ์ 🎉') && plain.includes('Thank you!') && plain.includes("You'll be paid ฿2600 on Monday 28 Dec.") && plain.includes('คุณจะได้รับเงิน ฿2600 ในวันจันทร์ที่ 28 Dec'))
 }
 assert.equal(nextMondayLabel(Date.UTC(2026, 11, 21, 3)), '28 Dec', 'Monday job: 48 hours later is Wednesday')

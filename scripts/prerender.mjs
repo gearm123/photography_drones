@@ -11,7 +11,7 @@ if (!template.includes('<!--app-html-->') || !template.includes('<!--seo:start--
   throw new Error('Prerender placeholders missing from dist/index.html')
 }
 
-const { render, seoHead, htmlTag, publicPricing, supportEmail, SITE_ORIGIN, BOOKING_URL, INDEXABLE_LOCALES, localeUrl, landingSlugs, renderLanding } = await import(pathToFileURL(serverEntry).href)
+const { render, seoHead, htmlTag, publicPricing, supportEmail, SITE_ORIGIN, BOOKING_URL, INDEXABLE_LOCALES, localeUrl, landingSlugs, renderLanding, delivery, photoAnswer, photoQuestion } = await import(pathToFileURL(serverEntry).href)
 
 function applyHead(html, kind) {
   return html
@@ -102,6 +102,8 @@ function fillFile(file) {
     .replaceAll('{{SITE_ORIGIN}}', SITE_ORIGIN)
     .replaceAll('{{BOOKING_URL}}', BOOKING_URL)
     .replaceAll('{{SUPPORT_EMAIL}}', supportEmail)
+    .replaceAll('{{PHOTO_QUESTION}}', photoQuestion)
+    .replaceAll('{{PHOTO_ANSWER}}', photoAnswer)
   if (filled.includes('{{')) throw new Error(`Unfilled placeholder in ${file}`)
   writeFileSync(file, filled)
 }
@@ -114,12 +116,12 @@ const languages = [...INDEXABLE_LOCALES.map((code) => [code, localeUrl(code)]), 
   .map(([code, href]) => `    <xhtml:link rel="alternate" hreflang="${code}" href="${href}"/>\n`)
   .join('')
 const sitemapPages = [
-  ...INDEXABLE_LOCALES.map((code) => ({ url: localeUrl(code), lastmod: '2026-12-24', alternates: languages })),
-  { url: `${SITE_ORIGIN}/customers/`, lastmod: '2026-12-24' },
-  ...landingSlugs.map((slug) => ({ url: `${SITE_ORIGIN}/${slug}/`, lastmod: '2026-12-24' })),
+  ...INDEXABLE_LOCALES.map((code) => ({ url: localeUrl(code), lastmod: '2026-12-25', alternates: languages })),
+  { url: `${SITE_ORIGIN}/customers/`, lastmod: '2026-12-25' },
+  ...landingSlugs.map((slug) => ({ url: `${SITE_ORIGIN}/${slug}/`, lastmod: '2026-12-25' })),
   { url: `${SITE_ORIGIN}/privacy/`, lastmod: '2026-12-24' },
-  { url: `${SITE_ORIGIN}/terms/`, lastmod: '2026-12-24' },
-  { url: `${SITE_ORIGIN}/refunds/`, lastmod: '2026-12-24' },
+  { url: `${SITE_ORIGIN}/terms/`, lastmod: '2026-12-25' },
+  { url: `${SITE_ORIGIN}/refunds/`, lastmod: '2026-12-25' },
 ]
 writeFileSync(path.resolve('dist/sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
@@ -142,6 +144,17 @@ const privacy = readFileSync(path.resolve('dist/privacy/index.html'), 'utf8')
 if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !privacy.includes(`rel="canonical" href="${SITE_ORIGIN}/privacy/"`)) {
   throw new Error('Privacy page is missing search metadata')
 }
+
+// Every customer page states the delivery terms.
+for (const name of ['index.html', 'he/index.html', 'fr/index.html', 'ru/index.html', 'th/index.html', 'customers/index.html', 'terms/index.html', 'refunds/index.html', ...landingSlugs.map((slug) => `${slug}/index.html`)]) {
+  const html = readFileSync(path.resolve('dist', name), 'utf8')
+  if (!html.includes(`${delivery.photosPerHour} `) || !html.includes('Google Drive') || (!/^(terms|refunds)/.test(name) && !html.includes('"@type":"FAQPage"') && !html.includes('"@type": "FAQPage"'))) {
+    throw new Error(`${name} is missing the photo delivery terms`)
+  }
+}
+
+// What photographers owe Tripframe is not a customer term.
+if (/same link/i.test(photoAnswer)) throw new Error('Photographer wording reached the customer terms')
 
 // Draft notes must never reach a public page.
 for (const name of readdirSync(path.resolve('dist'), { recursive: true })) {
