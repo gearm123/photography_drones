@@ -1,146 +1,185 @@
-import { useCallback, useEffect, useState } from 'react'
+// The LINE parts of the Photographers tab: people who added the bot but are not matched yet, and the tools.
+import { useState } from 'react'
+import { post, when } from './adminRequest.ts'
 
-const buttonClass = 'inline-flex min-h-10 items-center rounded-full border border-line px-3 text-sm font-medium hover:border-ink/30 disabled:opacity-60'
+const buttonClass = 'inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-ink/30 disabled:opacity-60'
 
-type Row = {
-  id: string
-  name: string
-  island: string
-  line: boolean
-  bank: boolean
-  available: boolean
-  stage: 'ready' | 'ready_unavailable' | 'not_on_line'
+type UnknownFriend = {
+  userId: string
+  displayName: string | null
+  seenAt: string | null
+  language: string | null
+  enteredName: string | null
+  enteredPhone: string | null
+  submittedAt: string | null
+  suggestion: { id: string; name: string } | null
   onboardingSentAt: string | null
   onboardingSendOk: boolean | null
   formOpenedAt: string | null
-  formSubmittedAt: string | null
-}
-type Counts = { ready: number; readyUnavailable: number; notOnLine: number; unlinkedWaiting: number }
-
-async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
-  const response = await fetch(url, init)
-  if (response.status === 401) throw new Error('Your admin session expired. Sign in again.')
-  const data = (await response.json().catch(() => null)) as Record<string, unknown> | null
-  if (!response.ok || !data) throw new Error(typeof data?.error === 'string' ? data.error : 'The onboarding overview is unavailable.')
-  return data
 }
 
-const post = (url: string, body: unknown) =>
-  request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+export type LineFriends = { users: UnknownFriend[]; photographers: { id: string; name: string }[] }
 
-const when = (value: string | null) => (value ? new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(value)) : '–')
-const tick = (value: boolean) => (value ? '✓' : '–')
-
-/** Where every approved photographer in Thailand stands: on LINE, bank details, available, and the onboarding message and form timestamps. */
-export function OnboardingAdmin() {
-  const [counts, setCounts] = useState<Counts | null>(null)
-  const [rows, setRows] = useState<Row[] | null>(null)
+export function UnknownLineFriends({ users, photographers, reload }: LineFriends & { reload: () => Promise<void> }) {
+  const [picked, setPicked] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [busy, setBusy] = useState('')
 
-  const load = useCallback(async () => {
-    try {
-      const data = await request('/api/admin/dispatch/onboarding')
-      setCounts(data.counts as Counts)
-      setRows(data.photographers as Row[])
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'The onboarding overview is unavailable.')
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  async function act(row: Row, action: 'send' | 'available') {
-    setBusy(`${row.id}:${action}`)
+  async function act(key: string, run: () => Promise<string>) {
+    setBusy(key)
     setError('')
     setNotice('')
     try {
-      if (action === 'send') {
-        const data = await post(`/api/admin/dispatch/photographers/${row.id}/send-onboarding`, {})
-        setNotice(`${row.name}: ${data.sent === 'all-set' ? 'sent the "You\'re all set" card.' : 'sent the bank-details card.'}`)
-      } else {
-        await post(`/api/admin/dispatch/photographers/${row.id}/availability`, { available: true })
-        setNotice(`${row.name} is available for "now" bookings.`)
-      }
+      setNotice(await run())
     } catch (problem) {
-      setError(`${row.name}: ${problem instanceof Error ? problem.message : 'The action failed.'}`)
+      setError(problem instanceof Error ? problem.message.replace('already linked', 'already on LINE') : 'The action failed.')
     }
-    await load()
+    await reload()
     setBusy('')
   }
 
-  const cards: [string, number | undefined][] = [
-    ['Ready', counts?.ready],
-    ['Ready but unavailable', counts?.readyUnavailable],
-    ['Not on LINE yet', counts?.notOnLine],
-    ['Unlinked LINE users waiting', counts?.unlinkedWaiting],
-  ]
+  const match = (user: UnknownFriend, photographerId: string) =>
+    act(user.userId, async () => {
+      // The suggested match goes through "confirm", which the server checks against the phone again.
+      if (photographerId === user.suggestion?.id) await post('/api/admin/dispatch/line-confirm', { userId: user.userId })
+      else await post('/api/admin/dispatch/line-assign', { userId: user.userId, photographerId })
+      return 'Matched. They are now on LINE.'
+    })
+
+  const resend = (user: UnknownFriend) =>
+    act(`form:${user.userId}`, async () => {
+      const data = await post('/api/admin/dispatch/line-onboard', { userId: user.userId })
+      if (Number(data.failed)) throw new Error('LINE did not accept the message.')
+      return 'Form sent.'
+    })
 
   return (
-    <section aria-labelledby="onboarding">
-      <h2 id="onboarding" className="text-3xl">
-        Onboarding
-      </h2>
-      <ul className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {cards.map(([label, value]) => (
-          <li key={label} className="rounded-2xl border border-line bg-foam p-4">
-            <p className="text-3xl">{value ?? '…'}</p>
-            <p className="mt-1 text-sm text-muted">{label}</p>
-          </li>
-        ))}
+    <div className="mt-6 text-sm">
+      {notice ? <p role="status" className="mb-3 text-muted">{notice}</p> : null}
+      {error ? <p role="alert" className="mb-3 text-clay">{error}</p> : null}
+      {users.length === 0 ? <p className="text-muted">Nobody here.</p> : null}
+      <ul className="space-y-3">
+        {users.map((user) => {
+          const chosen = picked[user.userId] ?? user.suggestion?.id ?? ''
+          return (
+            <li key={user.userId} className="rounded-2xl border border-line bg-foam p-4">
+              <p className="font-medium">{user.displayName ?? 'Unknown name'}</p>
+              <p className="mt-1 text-muted">
+                Last active {when(user.seenAt)} · {user.formOpenedAt ? `opened the form ${when(user.formOpenedAt)}` : 'has not opened the form'}
+              </p>
+              <p className="mt-1">
+                {user.submittedAt ? (
+                  <>
+                    Entered: <strong>{user.enteredName}</strong> · {user.enteredPhone} · sent {when(user.submittedAt)}
+                  </>
+                ) : (
+                  <span className="text-muted">{user.language ? 'No form yet' : 'No language chosen yet'}</span>
+                )}
+              </p>
+              <p className="mt-1 text-muted">
+                {user.onboardingSentAt ? `We sent the form ${when(user.onboardingSentAt)}` : 'We have not sent the form'}
+                {user.onboardingSendOk === false ? <span className="text-clay"> · LINE refused</span> : null}
+              </p>
+              {user.suggestion ? <p className="mt-2">Suggested match (same phone): <strong>{user.suggestion.name}</strong></p> : null}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <select
+                  aria-label={`Photographer for ${user.displayName ?? user.userId}`}
+                  className="min-h-11 max-w-full rounded-full border border-line bg-white px-3"
+                  value={chosen}
+                  onChange={(event) => setPicked((current) => ({ ...current, [user.userId]: event.target.value }))}
+                >
+                  <option value="">Choose a photographer</option>
+                  {photographers.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </select>
+                <button type="button" className={buttonClass} disabled={Boolean(busy) || !chosen} onClick={() => void match(user, chosen)}>
+                  {busy === user.userId ? 'Saving…' : 'This is them'}
+                </button>
+                <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void resend(user)}>
+                  {busy === `form:${user.userId}` ? 'Sending…' : 'Resend form'}
+                </button>
+              </div>
+            </li>
+          )
+        })}
       </ul>
-      {error ? <p role="alert" className="mt-4 text-sm text-clay">{error}</p> : null}
-      {notice ? <p role="status" className="mt-4 text-sm text-muted">{notice}</p> : null}
-      {rows === null ? (
-        error ? null : <p className="mt-6 text-muted">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="mt-6 text-muted">No approved photographers in Thailand yet.</p>
-      ) : (
-        <div className="mt-6 overflow-x-auto">
-          <table className="w-full min-w-[56rem] border-collapse text-left text-sm">
-            <caption className="mb-2 text-left text-muted">LINE doesn&apos;t report whether a message was read; &apos;form opened&apos; shows they saw it.</caption>
-            <thead>
-              <tr className="border-b border-line">
-                {['Name', 'Island', 'LINE', 'Bank', 'Available', 'Onboarding sent', 'Form opened', 'Form submitted', ''].map((head) => (
-                  <th key={head} className="py-2 pr-4 font-medium">{head}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className="border-b border-line align-top">
-                  <td className="py-2 pr-4 font-medium">{row.name}</td>
-                  <td className="py-2 pr-4">{row.island || '–'}</td>
-                  <td className="py-2 pr-4">{tick(row.line)}</td>
-                  <td className="py-2 pr-4">{row.bank ? tick(true) : 'after 1st job'}</td>
-                  <td className="py-2 pr-4">{tick(row.available)}</td>
-                  <td className="py-2 pr-4">
-                    {when(row.onboardingSentAt)}
-                    {row.onboardingSendOk === false ? <span className="text-clay"> · LINE refused</span> : null}
-                  </td>
-                  <td className="py-2 pr-4">{when(row.formOpenedAt)}</td>
-                  <td className="py-2 pr-4">{when(row.formSubmittedAt)}</td>
-                  <td className="py-2">
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void act(row, 'send')}>
-                        {busy === `${row.id}:send` ? 'Sending…' : 'Send onboarding'}
-                      </button>
-                      {row.available ? null : (
-                        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void act(row, 'available')}>
-                          Set available
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+    </div>
+  )
+}
+
+export function LineTools({
+  lineDaily,
+  lineEvents,
+  waiting,
+  reload,
+}: {
+  /** New applications made in LINE per day, newest first. */
+  lineDaily: { date: string; count: number }[]
+  /** /line bridge page events over the last 7 days. */
+  lineEvents: { platform: string; event: string; count: number }[]
+  /** Unknown LINE friends, for "Resend LINE form to all". */
+  waiting: number
+  reload: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState('')
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+
+  async function sendAll() {
+    setBusy('all')
+    setResult(null)
+    try {
+      const data = await post('/api/admin/dispatch/line-onboard', { all: true })
+      setResult({ ok: Number(data.failed) === 0, text: `LINE form sent to ${String(data.sent)}${Number(data.failed) ? `, ${String(data.failed)} failed` : ''}.` })
+      await reload()
+    } catch (problem) {
+      setResult({ ok: false, text: problem instanceof Error ? problem.message : 'The form could not be sent.' })
+    }
+    setBusy('')
+  }
+
+  async function setUpMenu() {
+    setBusy('menu')
+    setResult(null)
+    try {
+      const data = await post('/api/admin/dispatch/line-menu', {})
+      setResult({ ok: true, text: `LINE menu created. Default menu id: ${String(data.defaultRichMenuId || 'none')}` })
+    } catch (problem) {
+      setResult({ ok: false, text: problem instanceof Error ? problem.message : 'The LINE menu could not be set up.' })
+    }
+    setBusy('')
+  }
+
+  return (
+    <details className="mt-10 rounded-2xl border border-line p-4 text-sm">
+      <summary className="min-h-11 cursor-pointer font-medium">Tools and statistics</summary>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className={buttonClass} disabled={Boolean(busy) || waiting === 0} onClick={() => void sendAll()}>
+          {busy === 'all' ? 'Sending…' : 'Resend LINE form to all'}
+        </button>
+        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void setUpMenu()}>
+          {busy === 'menu' ? 'Setting up…' : 'Set up LINE menu'}
+        </button>
+      </div>
+      <p className="mt-2 text-muted">“Resend LINE form to all” goes to unknown LINE friends who have not sent the form yet.</p>
+      {result ? (
+        <p role={result.ok ? 'status' : 'alert'} className={`mt-2 break-words ${result.ok ? 'text-muted' : 'text-clay'}`}>{result.text}</p>
+      ) : null}
+      <p className="mt-4 text-muted">
+        New LINE applications per day: {lineDaily.length === 0 ? 'none yet' : lineDaily.map((day) => `${day.date.slice(5)}: ${day.count}`).join(' · ')}
+      </p>
+      <div className="mt-2 text-muted">
+        <p>LINE page, last 7 days:</p>
+        {[['iphone', 'iPhone'], ['android', 'Android']].map(([platform, label]) => {
+          const count = (event: string) => lineEvents.find((item) => item.platform === platform && item.event === event)?.count ?? 0
+          return (
+            <p key={platform}>
+              {label}: {count('view')} views · {count('stay')} stayed · {count('tap')} taps · {count('left')} left
+            </p>
+          )
+        })}
+      </div>
+    </details>
   )
 }

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
-import { DispatchAdmin, UnlinkedLineUsers } from './DispatchAdmin.tsx'
-import { OnboardingAdmin } from './OnboardingAdmin.tsx'
+import { DispatchAdmin } from './DispatchAdmin.tsx'
 import { PayoutsAdmin } from './PayoutsAdmin.tsx'
 import { PhotographerAdmin } from './PhotographerAdmin.tsx'
 import { PricingAdmin } from './PricingAdmin.tsx'
@@ -265,10 +264,10 @@ function LeadLists({
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
-  const [tab, setTab] = useState<'photographers' | 'onboarding' | 'bookings' | 'dispatch' | 'payouts' | 'pricing'>('photographers')
+  const [tab, setTab] = useState<'photographers' | 'bookings' | 'dispatch' | 'payouts' | 'pricing'>('photographers')
   const tabs = (
-    <div className="mt-10 flex gap-2" role="group" aria-label="Admin sections">
-      {(['photographers', 'onboarding', 'bookings', 'dispatch', 'payouts', 'pricing'] as const).map((value) => (
+    <div className="mt-10 flex flex-wrap gap-2" role="group" aria-label="Admin sections">
+      {(['photographers', 'bookings', 'dispatch', 'payouts', 'pricing'] as const).map((value) => (
         <button
           key={value}
           type="button"
@@ -287,16 +286,6 @@ function LeadLists({
         {tabs}
         <div className="mt-12">
           <PricingAdmin />
-        </div>
-      </>
-    )
-  }
-  if (tab === 'onboarding') {
-    return (
-      <>
-        {tabs}
-        <div className="mt-12">
-          <OnboardingAdmin />
         </div>
       </>
     )
@@ -334,15 +323,7 @@ function LeadLists({
   return (
     <>
       {tabs}
-      <div className="mt-12 space-y-16">
-        <section aria-labelledby="line-onboarding">
-          <h2 id="line-onboarding" className="text-3xl">
-            LINE onboarding
-          </h2>
-          <div className="mt-4">
-            <UnlinkedLineUsers />
-          </div>
-        </section>
+      <div className="mt-12">
         <PhotographerAdmin photographers={leads.photographers} lineDaily={leads.lineApplicationsPerDay} lineEvents={leads.linePageEvents} onUpdated={onUpdated} onRemoved={onRemoved} />
       </div>
     </>

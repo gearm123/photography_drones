@@ -1,5 +1,7 @@
-import { PhotographerDispatchControls } from './DispatchAdmin.tsx'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { post, request, when } from './adminRequest.ts'
+import { LineTools, UnknownLineFriends, type LineFriends } from './OnboardingAdmin.tsx'
+import type { PhotographerDispatch } from '../lib/dispatchAdmin.ts'
 import { currencyOptions, parseRating, serviceOptions, specializationOptions, validatePhotographer, type FieldErrors } from '../lib/leadRules.ts'
 import {
   availabilityOptions,
@@ -12,17 +14,43 @@ import {
   thailandPlaces,
   israelCities,
 } from '../lib/photographerChoices.ts'
-import { inReadinessView, isTestAccount, readinessViews, type Readiness, type ReadinessView } from '../lib/adminViews.ts'
+import { isTestAccount } from '../lib/adminViews.ts'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
-import { isPhotographerStatus, profileFilters, reviewFilters, statusLabel, type PhotographerStatus, type ProfileAction } from '../lib/photographerStatus.ts'
+import { statusLabel, type ProfileAction } from '../lib/photographerStatus.ts'
 
-type Filter = 'all' | PhotographerStatus
+type PersonGroup = 'new' | 'on' | 'off' | 'inactive'
+type Group = PersonGroup | 'unknown'
 
-const filters: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  ...reviewFilters,
-  ...profileFilters,
+const groups: { value: Group; title: string; hint: string; tone: string }[] = [
+  { value: 'new', title: 'New applications', hint: 'Approve or reject.', tone: 'bg-clay text-foam' },
+  { value: 'on', title: 'On LINE', hint: 'Gets job offers automatically.', tone: 'bg-sea text-foam' },
+  { value: 'off', title: 'Not on LINE', hint: 'Message them yourself.', tone: 'bg-sand text-ink' },
+  { value: 'unknown', title: 'Unknown LINE friends', hint: 'Added the bot but we don’t know who they are.', tone: '' },
+  { value: 'inactive', title: 'Inactive', hint: 'Rejected, suspended or deactivated.', tone: 'border border-line text-muted' },
 ]
+
+/** Exactly one group per person. Null while an approved photographer's LINE status is still loading. */
+function groupOf(lead: PhotographerRecord, info: PhotographerDispatch | undefined): PersonGroup | null {
+  if (lead.status === 'rejected' || lead.status === 'suspended' || lead.status === 'deactivated') return 'inactive'
+  if (lead.status !== 'approved') return 'new'
+  return info ? (info.lineLinked ? 'on' : 'off') : null
+}
+
+function GroupLabel({ lead, info }: { lead: PhotographerRecord; info: PhotographerDispatch | undefined }) {
+  const value = groupOf(lead, info)
+  const group = groups.find((item) => item.value === value)
+  const text = value === 'inactive' ? `Inactive · ${statusLabel(lead.status)}` : value === 'new' ? 'New application' : (group?.title ?? statusLabel(lead.status))
+  return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${group?.tone ?? 'bg-sand text-ink'}`}>{text}</span>
+}
+
+const unavailableLabel = <span className="inline-flex rounded-full border border-clay px-3 py-1 text-xs font-medium text-clay">Unavailable</span>
+
+type FormDates = { id: string; onboardingSentAt: string | null; onboardingSendOk: boolean | null; formOpenedAt: string | null; formSubmittedAt: string | null }
+
+const chipClass = (active: boolean) =>
+  `inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${active ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`
+
+const quietButton = 'inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-ink/30 disabled:opacity-60'
 
 // Applications have no country or language field, so the saved place decides the country.
 const countries = ['Thailand', 'Israel', 'Unknown'] as const
@@ -132,52 +160,77 @@ export function PhotographerAdmin({
   onRemoved: (id: string) => void
 }) {
   const [showTest, setShowTest] = useState(false)
-  const [ready, setReady] = useState<ReadinessView>('all')
-  const [info, setInfo] = useState<Record<string, Readiness>>({})
+  const [info, setInfo] = useState<Record<string, PhotographerDispatch>>({})
+  const [infoLoaded, setInfoLoaded] = useState(false)
+  const [dates, setDates] = useState<Record<string, FormDates>>({})
+  const [friends, setFriends] = useState<LineFriends | null>(null)
+  const [loadError, setLoadError] = useState('')
   const photographers = useMemo(() => (showTest ? everyone : everyone.filter((lead) => !isTestAccount(lead.name))), [everyone, showTest])
   const testCount = everyone.length - everyone.filter((lead) => !isTestAccount(lead.name)).length
+
+  // A source that fails keeps what it last showed.
+  const reload = useCallback(async () => {
+    const results = await Promise.allSettled([
+      request('/api/admin/dispatch/photographers').then((data) => {
+        setInfo(Object.fromEntries((data.photographers as PhotographerDispatch[]).map((item) => [item.id, item])))
+        setInfoLoaded(true)
+      }),
+      request('/api/admin/dispatch/onboarding').then((data) => setDates(Object.fromEntries((data.photographers as FormDates[]).map((item) => [item.id, item])))),
+      request('/api/admin/dispatch/line-users').then((data) => setFriends(data as unknown as LineFriends)),
+    ])
+    const failed = results.find((result) => result.status === 'rejected')
+    setLoadError(failed ? (failed.reason instanceof Error ? failed.reason.message : 'Some details are unavailable.') : '')
+  }, [])
+  // The dashboard refreshes the applications every 60 seconds; the LINE details follow.
   useEffect(() => {
-    let live = true
-    fetch('/api/admin/dispatch/photographers', { headers: { Accept: 'application/json' } })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: { photographers?: (Readiness & { id: string })[] } | null) => {
-        if (live && data?.photographers) setInfo(Object.fromEntries(data.photographers.map((item) => [item.id, item])))
-      })
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [everyone])
+    void reload()
+  }, [everyone, reload])
+
   const [duplicateNotice, setDuplicateNotice] = useState('')
-  const [filter, setFilter] = useState<Filter>('pending')
-  const [selectedId, setSelectedId] = useState<string | null>(photographers[0]?.id ?? null)
+  const [group, setGroup] = useState<Group>(() => (photographers.some((lead) => groupOf(lead, undefined) === 'new') ? 'new' : 'on'))
+  const [search, setSearch] = useState('')
+  const [onlyUnavailable, setOnlyUnavailable] = useState(false)
+  const [onlyNoBank, setOnlyNoBank] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [country, setCountry] = useState<'all' | Country>('all')
   const inCountry = useMemo(
     () => (country === 'all' ? photographers : photographers.filter((lead) => countryOf(lead) === country)),
     [country, photographers],
   )
-  const visible = useMemo(
-    () => (filter === 'all' ? inCountry : inCountry.filter((lead) => lead.status === filter)).filter((lead) => inReadinessView(ready, info[lead.id])),
-    [filter, inCountry, ready, info],
+  const unknown = (friends?.users ?? []).filter((user) => showTest || !isTestAccount(`${user.displayName ?? ''} ${user.enteredName ?? ''}`))
+
+  const query = search.trim().toLowerCase()
+  // Local Thai numbers start with 0, saved ones with +66.
+  const digits = /^[\d\s+()-]+$/.test(query) ? query.replace(/\D/g, '').replace(/^0/, '') : ''
+  const matches = (name: string, phone: string) => !query || name.toLowerCase().includes(query) || (digits.length >= 3 && phone.replace(/\D/g, '').includes(digits))
+  // A search looks through every group, so nobody has to be found by guessing their group first.
+  const searching = query !== '' && group !== 'unknown'
+  const visible = inCountry.filter(
+    (lead) =>
+      (searching || groupOf(lead, info[lead.id]) === group) &&
+      matches(lead.name, `${lead.phone} ${lead.phoneNormalized}`) &&
+      (!onlyUnavailable || info[lead.id]?.available === false) &&
+      (!onlyNoBank || info[lead.id]?.payoutComplete === false),
   )
-  // The application on screen stays open when a refresh moves it out of the current filters.
-  const [openId, setOpenId] = useState<string | null>(null)
-  const held = openId === selectedId ? photographers.find((lead) => lead.id === openId) : undefined
-  const selected = inCountry.find((lead) => lead.id === selectedId) ?? held ?? visible[0] ?? null
-  const showList = visible.length > 0 || Boolean(held)
-  const shownId = showList ? (selected?.id ?? null) : null
+  // The person on screen stays open, with any unsaved edits, when a refresh or a search moves them out of the list.
+  const selected = group === 'unknown' ? null : (photographers.find((lead) => lead.id === selectedId) ?? visible[0] ?? null)
   // Pin what is shown, so a newly arrived application cannot take its place.
-  if (shownId && (shownId !== selectedId || shownId !== openId)) {
-    setSelectedId(shownId)
-    setOpenId(shownId)
-  }
+  if (selected && selected.id !== selectedId) setSelectedId(selected.id)
+
   const countryOptions: { value: 'all' | Country; label: string; count: number }[] = [
-    { value: 'all', label: 'All', count: photographers.length },
+    { value: 'all', label: 'All countries', count: photographers.length },
     ...countries
       .map((name) => ({ value: name, label: name, count: photographers.filter((lead) => countryOf(lead) === name).length }))
       .filter((item) => item.count > 0),
   ]
   const approvedCount = inCountry.filter((lead) => lead.status === 'approved').length
+  const countOf = (value: Group) => {
+    if (value === 'unknown') return friends ? unknown.length : '…'
+    if ((value === 'on' || value === 'off') && !infoLoaded) return '…'
+    return inCountry.filter((lead) => groupOf(lead, info[lead.id]) === value).length
+  }
+  const shownFriends = unknown.filter((user) => matches(`${user.displayName ?? ''} ${user.enteredName ?? ''}`, user.enteredPhone ?? ''))
+  const shownCount = group === 'unknown' ? shownFriends.length : visible.length
 
   function handleDuplicate(removedId: string | null) {
     setDuplicateNotice('This applicant has already been approved.')
@@ -188,109 +241,116 @@ export function PhotographerAdmin({
     setDuplicateNotice('')
     onUpdated(next)
     if (country !== 'all') setCountry(countryOf(next))
-    if (isPhotographerStatus(next.status)) setFilter(next.status)
+    setGroup(groupOf(next, info[next.id]) ?? group)
+    setSearch('')
     setSelectedId(next.id)
   }
 
   return (
     <section aria-labelledby="photographer-leads">
       <h2 id="photographer-leads" className="text-3xl">
-        Photographer applications
+        Photographers
       </h2>
-      <p className="mt-2 max-w-2xl text-sm text-muted">
-        Open an application to see the full profile and portfolio. Pending applications can be approved or rejected.
-        Approved photographers can be edited, suspended, or deactivated.
-      </p>
-      <p className="mt-4 text-sm text-muted">
-        New LINE applications per day: {lineDaily.length === 0 ? 'none yet' : lineDaily.map((day) => `${day.date.slice(5)}: ${day.count}`).join(' · ')}
-      </p>
-      <div className="mt-2 text-sm text-muted">
-        <p>LINE page, last 7 days:</p>
-        {[['iphone', 'iPhone'], ['android', 'Android']].map(([platform, label]) => {
-          const count = (event: string) => lineEvents.find((item) => item.platform === platform && item.event === event)?.count ?? 0
-          return (
-            <p key={platform}>
-              {label}: {count('view')} views · {count('stay')} stayed · {count('tap')} taps · {count('left')} left
-            </p>
-          )
-        })}
-      </div>
-      <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter by country">
-        {countryOptions.map((item) => {
-          const active = country === item.value
+      <p className="mt-2 max-w-2xl text-sm text-muted">Pick a group, then a person. What to do next is written at the top of their details.</p>
+      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label="Groups">
+        {groups.map((item) => {
+          const active = !searching && group === item.value
           return (
             <button
               key={item.value}
               type="button"
               aria-pressed={active}
-              className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${active ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
+              className={`flex flex-col items-start rounded-2xl border bg-foam p-4 text-left ${active ? 'border-ink ring-1 ring-ink' : 'border-line hover:border-ink/30'}`}
               onClick={() => {
-                setOpenId(null)
-                setCountry(item.value)
+                setGroup(item.value)
+                setSearch('')
+                setSelectedId(null)
               }}
             >
-              {item.label}
-              <span className="ml-2 text-xs opacity-70">{item.count}</span>
+              <span className="text-3xl">{countOf(item.value)}</span>
+              <span className="mt-1 font-medium">{item.title}</span>
+              <span className="mt-1 text-sm text-muted">{item.hint}</span>
             </button>
           )
         })}
       </div>
-      <p className="mt-5 text-2xl" aria-live="polite">
-        {country === 'all' ? 'All countries' : country} — {approvedCount} approved / {inCountry.length} total
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filter applications">
-        {filters.map((item) => {
-          const count = item.value === 'all' ? inCountry.length : inCountry.filter((lead) => lead.status === item.value).length
-          const active = filter === item.value
-          return (
-            <button
-              key={item.value}
-              type="button"
-              aria-pressed={active}
-              className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${active ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
-              onClick={() => {
-                setOpenId(null)
-                setFilter(item.value)
-              }}
-            >
-              {item.label}
-              <span className="ml-1 text-xs opacity-70">({count})</span>
-            </button>
-          )
-        })}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by readiness">
-        {readinessViews.map((item) => (
+      <input
+        type="search"
+        aria-label="Search by name or phone"
+        placeholder="Search by name or phone"
+        className={`${fieldClass} max-w-md`}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filter by country">
+        {countryOptions.map((item) => (
           <button
             key={item.value}
             type="button"
-            aria-pressed={ready === item.value}
-            className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${ready === item.value ? 'bg-ink text-foam' : 'border border-line bg-foam text-ink hover:border-ink/30'}`}
+            aria-pressed={country === item.value}
+            className={chipClass(country === item.value)}
             onClick={() => {
-              setOpenId(null)
-              setReady(item.value)
+              setSelectedId(null)
+              setCountry(item.value)
             }}
           >
             {item.label}
+            <span className="ml-2 text-xs opacity-70">{item.count}</span>
           </button>
         ))}
-        <label className="ml-2 inline-flex items-center gap-2 text-sm">
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {group === 'unknown'
+          ? null
+          : (
+              [
+                ['Unavailable', onlyUnavailable, setOnlyUnavailable],
+                ['No bank details', onlyNoBank, setOnlyNoBank],
+              ] as const
+            ).map(([label, active, set]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={active}
+                className={chipClass(active)}
+                onClick={() => {
+                  setSelectedId(null)
+                  set(!active)
+                }}
+              >
+                {label}
+              </button>
+            ))}
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={showTest} onChange={(event) => setShowTest(event.target.checked)} className="size-4" /> Show test accounts{testCount ? ` (${testCount})` : ''}
         </label>
       </div>
       <p className="mt-6 text-xl font-semibold" aria-live="polite">
-        {country === 'all' ? 'All countries' : country} · {filters.find((item) => item.value === filter)?.label} —{' '}
-        {visible.length} {visible.length === 1 ? 'applicant' : 'applicants'}
+        {searching ? 'Search results' : groups.find((item) => item.value === group)?.title} — {shownCount} {shownCount === 1 ? 'person' : 'people'}
       </p>
+      {group === 'unknown' ? null : (
+        <p className="mt-1 text-sm text-muted">
+          {country === 'all' ? 'All countries' : country}: {approvedCount} approved / {inCountry.length} total
+        </p>
+      )}
+      {loadError ? (
+        <p role="alert" className="mt-4 text-sm text-clay">
+          {loadError}
+        </p>
+      ) : null}
       {duplicateNotice ? (
         <p role="alert" className="mt-5 text-sm text-clay">
           {duplicateNotice}
         </p>
       ) : null}
-      {!showList ? (
-        <p className="mt-8 text-muted">
-          {filter === 'all' ? 'No photographer applications yet.' : `No ${statusLabel(filter).toLowerCase()} applications.`}
-        </p>
+      {group === 'unknown' ? (
+        friends ? (
+          <UnknownLineFriends users={shownFriends} photographers={friends.photographers} reload={reload} />
+        ) : loadError ? null : (
+          <p className="mt-6 text-muted">Loading…</p>
+        )
+      ) : visible.length === 0 && !selected ? (
+        <p className="mt-8 text-muted">{!infoLoaded && group !== 'new' && group !== 'inactive' ? 'Loading…' : 'Nobody here.'}</p>
       ) : (
         <div className="mt-6 grid items-start gap-4 lg:grid-cols-[18rem_1fr]">
           <ul className="space-y-2">
@@ -309,35 +369,50 @@ export function PhotographerAdmin({
                   >
                     <span className="block font-medium">{lead.name || 'Unnamed photographer'}</span>
                     <span className="mt-1 block text-sm text-muted">{shown(lead.location)}</span>
-                    <span className="mt-2 inline-flex rounded-full bg-sand px-2 py-1 text-[0.7rem] font-medium tracking-[0.12em] uppercase">
-                      {statusLabel(lead.status)}
+                    <span className="mt-2 flex flex-wrap gap-2">
+                      <GroupLabel lead={lead} info={info[lead.id]} />
+                      {lead.status === 'approved' && info[lead.id]?.available === false ? unavailableLabel : null}
                     </span>
-                    <span className="ml-2 mt-2 inline-flex rounded-full border border-line px-2 py-1 text-[0.7rem] font-medium">{lead.source === 'line' ? 'via LINE' : 'via website'}</span>
-                    {info[lead.id] ? (
-                      <span className="mt-2 flex gap-2 text-[0.7rem] font-medium">
-                        <span>LINE {info[lead.id].lineLinked ? '✓' : '–'}</span>
-                        <span>Bank {info[lead.id].payoutComplete ? '✓' : '–'}</span>
-                        <span>Available {info[lead.id].available ? '✓' : '–'}</span>
-                      </span>
-                    ) : null}
                   </button>
                 </li>
               )
             })}
           </ul>
-          {selected ? <PhotographerDetail key={selected.id} lead={selected} onUpdated={handleUpdated} onDuplicate={handleDuplicate} /> : null}
+          {selected ? (
+            <PhotographerDetail key={selected.id} lead={selected} info={info[selected.id]} dates={dates[selected.id]} reload={reload} onUpdated={handleUpdated} onDuplicate={handleDuplicate} />
+          ) : null}
         </div>
       )}
+      <LineTools lineDaily={lineDaily} lineEvents={lineEvents} waiting={friends?.users.length ?? 0} reload={reload} />
     </section>
   )
 }
 
+function nextStep(lead: PhotographerRecord, info: PhotographerDispatch | undefined) {
+  const group = groupOf(lead, info)
+  if (group === 'new') return 'Approve or reject this application.'
+  if (group === 'on') {
+    return info?.available ? 'Nothing to do: job offers reach them automatically.' : 'Set them available so they also get offers for “now” bookings.'
+  }
+  if (group === 'off') return 'Copy their personal LINE link and send it to them. Until they open it, message them yourself.'
+  if (lead.status === 'rejected') return 'Rejected. Approve them if you change your mind.'
+  if (lead.status === 'suspended') return 'Suspended. Restore them to let them work again, or deactivate them.'
+  if (lead.status === 'deactivated') return 'Deactivated. Restore them to let them work again.'
+  return 'Loading their LINE status…'
+}
+
 function PhotographerDetail({
   lead,
+  info,
+  dates,
+  reload,
   onUpdated,
   onDuplicate,
 }: {
   lead: PhotographerRecord
+  info: PhotographerDispatch | undefined
+  dates: FormDates | undefined
+  reload: () => Promise<void>
   onUpdated: (photographer: PhotographerRecord) => void
   onDuplicate: (removedId: string | null) => void
 }) {
@@ -396,6 +471,59 @@ function PhotographerDetail({
     await patch({ action }, action)
   }
 
+  /** The LINE, availability and payout calls, which answer with a message instead of a new application. */
+  async function act(name: string, run: () => Promise<string>) {
+    setBusy(name)
+    setError('')
+    setNotice('')
+    try {
+      setNotice(await run())
+      await reload()
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The action failed.')
+    }
+    setBusy('')
+  }
+  const path = `/api/admin/dispatch/photographers/${lead.id}`
+
+  const toggleAvailable = () =>
+    act('available', async () => {
+      await post(`${path}/availability`, { available: !info?.available })
+      return info?.available ? 'Set unavailable.' : 'Available for "now" bookings.'
+    })
+
+  const copyLink = () =>
+    act('link', async () => {
+      const url = String((await post(`${path}/line-link`, {})).url ?? '')
+      try {
+        await navigator.clipboard.writeText(url)
+        return 'Personal link copied. It works once.'
+      } catch {
+        window.prompt('Copy this LINE link (it works once):', url)
+        return ''
+      }
+    })
+
+  const resendForm = () =>
+    act('form', async () => {
+      const data = await post(`${path}/send-onboarding`, {})
+      return data.sent === 'all-set' ? 'Sent the "You\'re all set" card in LINE.' : 'Sent the bank-details card in LINE.'
+    })
+
+  async function unlink() {
+    if (!window.confirm('Unlink this photographer from LINE? They will need a new LINE link.')) return
+    await act('unlink', async () => {
+      await post(`${path}/line-unlink`, {})
+      return 'Removed from LINE.'
+    })
+  }
+
+  const resendPayout = () =>
+    act('payout', async () => {
+      await post(`${path}/payout-link`, {})
+      return 'Payout link sent in LINE.'
+    })
+
   if (editing) {
     return (
       <EditForm
@@ -413,104 +541,24 @@ function PhotographerDetail({
     )
   }
 
+  const approved = lead.status === 'approved'
+  const noLine = !info?.lineLinked
+  const needsLine = info && noLine ? <p className="mt-2 text-muted">Off because they are not on LINE. Copy the personal link and send it to them first.</p> : null
+
   return (
-    <article className="rounded-[1.4rem] border border-line bg-foam p-5 sm:p-6">
+    <article className="min-w-0 rounded-[1.4rem] border border-line bg-foam p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-2xl">{lead.name}</h3>
           <p className="mt-1 text-sm text-muted">{shown(lead.location)}</p>
         </div>
-        <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium tracking-[0.14em] uppercase">
-          {statusLabel(lead.status)}
+        <span className="flex flex-wrap gap-2">
+          <GroupLabel lead={lead} info={info} />
+          {approved && info?.available === false ? unavailableLabel : null}
         </span>
       </div>
-      <p className="mt-4 text-sm text-muted">
-        {lead.status === 'approved'
-          ? 'Visible in the app. Email, WhatsApp, equipment, experience, and availability stay private.'
-          : 'Hidden from the app until this application is approved. Email, WhatsApp, equipment, experience, and availability stay private.'}
-      </p>
-      {lead.status === 'approved' ? <PhotographerDispatchControls id={lead.id} /> : null}
-      {lead.samplePhotos > 0 ? (
-        <div className="mt-4 flex flex-wrap gap-2" aria-label="Sample photos">
-          {Array.from({ length: lead.samplePhotos }, (_, n) => (
-            <a key={n} href={`/api/admin/application-photo/${lead.id}/${n}`} target="_blank" rel="noreferrer">
-              <img src={`/api/admin/application-photo/${lead.id}/${n}`} alt={`Sample photo ${n + 1}`} className="h-24 w-24 rounded-xl object-cover" />
-            </a>
-          ))}
-        </div>
-      ) : null}
-      <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
-        <Detail label="Email">
-          {lead.email ? (
-            <a href={`mailto:${lead.email}`} className="underline decoration-line underline-offset-4">
-              {lead.email}
-            </a>
-          ) : (
-            'Not provided'
-          )}
-        </Detail>
-        <Detail label="WhatsApp">
-          {whatsapp ? (
-            <a href={`https://wa.me/${whatsapp}`} className="underline decoration-line underline-offset-4" target="_blank" rel="noreferrer">
-              {lead.phone}
-            </a>
-          ) : (
-            'Not provided'
-          )}
-        </Detail>
-        <Detail label="LINE ID">{shown(lead.lineId)}</Detail>
-        <Detail label="Specialties">
-          {lead.specialties.length > 0
-            ? lead.specialties.map((item) => labelFor(item, [...serviceOptions, ...specializationOptions])).join(', ')
-            : 'Not provided'}
-        </Detail>
-        <Detail label="Hourly rate">{formatRate(lead.hourlyRateCents, lead.currency)}</Detail>
-        <Detail label="Working areas">{shown(areaLabels(lead.workingAreas))}</Detail>
-        <Detail label="Availability">{shown(choiceLabel(lead.availability, availabilityOptions))}</Detail>
-        <Detail label="Experience">{shown(choiceLabel(lead.experience, experienceOptions))}</Detail>
-        <Detail label="Equipment">{shown(choiceLabel(lead.equipment, equipmentOptions))}</Detail>
-        <Detail label="Portfolio">
-          {lead.portfolioUrls.length > 0 ? (
-            <ul className="space-y-1">
-              {lead.portfolioUrls.map((url) => (
-                <li key={url}>
-                  <a href={url} className="break-all underline decoration-line underline-offset-4" target="_blank" rel="noreferrer">
-                    {url}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            'Not provided'
-          )}
-        </Detail>
-        <Detail label="UTM source">{shown(lead.utmSource)}</Detail>
-        <Detail label="UTM campaign">{shown(lead.utmCampaign)}</Detail>
-        <Detail label="Submitted">{formatWhen(lead.createdAt)}</Detail>
-      </dl>
-      {notice ? <p className="mt-5 text-sm text-muted">{notice}</p> : null}
-      {error ? (
-        <p role="alert" className="mt-5 text-sm text-clay">
-          {error}
-        </p>
-      ) : null}
-      <div className="mt-6 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-ink/30 disabled:opacity-60"
-          disabled={Boolean(busy)}
-          onClick={() => setEditing(true)}
-        >
-          Edit profile
-        </button>
-        <button
-          type="button"
-          className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-ink/30 disabled:opacity-60"
-          disabled={Boolean(busy)}
-          onClick={() => void patch({ action: 'notify' }, 'notify')}
-        >
-          {busy === 'notify' ? 'Sending…' : 'Email this application'}
-        </button>
+      <p className="mt-3 font-medium">{nextStep(lead, info)}</p>
+      <div className="mt-4 flex flex-wrap gap-2">
         {actionsFor(lead.status).map((item) => (
           <button
             key={item.action}
@@ -522,8 +570,184 @@ function PhotographerDetail({
             {busy === item.action ? 'Saving…' : item.label}
           </button>
         ))}
+        {approved && info ? (
+          <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => void toggleAvailable()}>
+            {info.available ? 'Set unavailable' : 'Set available'}
+          </button>
+        ) : null}
+        <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => setEditing(true)}>
+          Edit profile
+        </button>
+        <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => void patch({ action: 'notify' }, 'notify')}>
+          {busy === 'notify' ? 'Sending…' : 'Email this application'}
+        </button>
       </div>
+      {notice ? <p role="status" className="mt-3 text-sm text-muted">{notice}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-clay">
+          {error}
+        </p>
+      ) : null}
+
+      <Section title="Contact">
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Detail label="Email">
+            {lead.email ? (
+              <a href={`mailto:${lead.email}`} className="underline decoration-line underline-offset-4">
+                {lead.email}
+              </a>
+            ) : (
+              'Not provided'
+            )}
+          </Detail>
+          <Detail label="WhatsApp">
+            {whatsapp ? (
+              <a href={`https://wa.me/${whatsapp}`} className="underline decoration-line underline-offset-4" target="_blank" rel="noreferrer">
+                {lead.phone}
+              </a>
+            ) : (
+              'Not provided'
+            )}
+          </Detail>
+          <Detail label="LINE ID">{shown(lead.lineId)}</Detail>
+        </dl>
+      </Section>
+
+      <Section title="LINE">
+        <p>{info ? (info.lineLinked ? 'On LINE' : 'Not on LINE') : 'Loading…'}</p>
+        {approved ? (
+          <>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => void copyLink()}>
+                Copy personal link
+              </button>
+              <button type="button" className={quietButton} disabled={Boolean(busy) || noLine} onClick={() => void resendForm()}>
+                {busy === 'form' ? 'Sending…' : noLine ? 'Resend LINE form' : "Send 'You're all set' message"}
+              </button>
+              <button type="button" className={quietButton} disabled={Boolean(busy) || noLine} onClick={() => void unlink()}>
+                Unlink LINE
+              </button>
+            </div>
+            {needsLine}
+          </>
+        ) : (
+          <p className="mt-2 text-muted">LINE actions are available once they are approved.</p>
+        )}
+      </Section>
+
+      <Section title="Payout details">
+        <p>
+          {info
+            ? info.payoutComplete
+              ? `Complete${info.payoutMasked ? ` · ${info.payoutMasked}` : ''}`
+              : 'No bank details yet. They are asked for after the first job.'
+            : 'Loading…'}
+        </p>
+        {approved ? (
+          <>
+            <button type="button" className={`${quietButton} mt-2`} disabled={Boolean(busy) || noLine} onClick={() => void resendPayout()}>
+              Resend payout link
+            </button>
+            {needsLine}
+          </>
+        ) : null}
+      </Section>
+
+      <Section title="Application">
+        {lead.samplePhotos > 0 ? (
+          <div className="mb-4 flex flex-wrap gap-2" aria-label="Sample photos">
+            {Array.from({ length: lead.samplePhotos }, (_, n) => (
+              <a key={n} href={`/api/admin/application-photo/${lead.id}/${n}`} target="_blank" rel="noreferrer">
+                <img src={`/api/admin/application-photo/${lead.id}/${n}`} alt={`Sample photo ${n + 1}`} className="h-24 w-24 rounded-xl object-cover" />
+              </a>
+            ))}
+          </div>
+        ) : null}
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Detail label="Specialties">
+            {lead.specialties.length > 0
+              ? lead.specialties.map((item) => labelFor(item, [...serviceOptions, ...specializationOptions])).join(', ')
+              : 'Not provided'}
+          </Detail>
+          <Detail label="Hourly rate">{formatRate(lead.hourlyRateCents, lead.currency)}</Detail>
+          <Detail label="Working areas">{shown(areaLabels(lead.workingAreas))}</Detail>
+          <Detail label="Availability">{shown(choiceLabel(lead.availability, availabilityOptions))}</Detail>
+          <Detail label="Experience">{shown(choiceLabel(lead.experience, experienceOptions))}</Detail>
+          <Detail label="Equipment">{shown(choiceLabel(lead.equipment, equipmentOptions))}</Detail>
+          <Detail label="Portfolio">
+            {lead.portfolioUrls.length > 0 ? (
+              <ul className="space-y-1">
+                {lead.portfolioUrls.map((url) => (
+                  <li key={url}>
+                    <a href={url} className="break-all underline decoration-line underline-offset-4" target="_blank" rel="noreferrer">
+                      {url}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              'Not provided'
+            )}
+          </Detail>
+          <Detail label="UTM source">{shown(lead.utmSource)}</Detail>
+          <Detail label="UTM campaign">{shown(lead.utmCampaign)}</Detail>
+          <Detail label="Submitted">{formatWhen(lead.createdAt)}</Detail>
+          <Detail label="Applied">{lead.source === 'line' ? 'via LINE' : 'via website'}</Detail>
+        </dl>
+        <p className="mt-4 text-muted">
+          {approved
+            ? 'Visible in the app. Email, WhatsApp, equipment, experience, and availability stay private.'
+            : 'Hidden from the app until this application is approved. Email, WhatsApp, equipment, experience, and availability stay private.'}
+        </p>
+      </Section>
+
+      <details className="mt-6 border-t border-line pt-4 text-sm">
+        <summary className="min-h-11 cursor-pointer font-medium">History</summary>
+        {dates ? (
+          <>
+            <dl className="mt-2 grid gap-4 sm:grid-cols-3">
+              <Detail label="Onboarding sent">
+                {dates.onboardingSentAt ? when(dates.onboardingSentAt) : 'Not yet'}
+                {dates.onboardingSendOk === false ? <span className="text-clay"> · LINE refused</span> : null}
+              </Detail>
+              <Detail label="Form opened">{dates.formOpenedAt ? when(dates.formOpenedAt) : 'Not yet'}</Detail>
+              <Detail label="Form submitted">{dates.formSubmittedAt ? when(dates.formSubmittedAt) : 'Not yet'}</Detail>
+            </dl>
+            <p className="mt-2 text-muted">LINE doesn’t report whether a message was read; “form opened” shows they saw it.</p>
+          </>
+        ) : (
+          <p className="mt-2 text-muted">Onboarding dates are kept for approved photographers in Thailand only.</p>
+        )}
+        {info ? (
+          <>
+            <p className="mt-4 text-muted">
+              Accepted {info.accepted} · Declined {info.declined} · Ignored {info.ignored} · Cancelled after accepting {info.cancelledAfterAccept} · Photographer no-shows {info.noShowByPhotographer}
+            </p>
+            <p className="mt-2">
+              Customer rating: {info.ratingAverage === null ? 'none yet' : `${info.ratingAverage} / 5 from ${info.ratingCount} ${info.ratingCount === 1 ? 'rating' : 'ratings'}`}
+            </p>
+            {info.latestRatings.length > 0 ? (
+              <ul className="mt-2 space-y-1 text-muted">
+                {info.latestRatings.map((item) => (
+                  <li key={item.reference}>
+                    {item.reference} · {item.ratedAt ? when(item.ratedAt) : ''} · {item.rating}/5{item.comment ? ` · “${item.comment}”` : ''}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        ) : null}
+      </details>
     </article>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mt-6 border-t border-line pt-4 text-sm">
+      <h4 className="mb-2 font-medium">{title}</h4>
+      {children}
+    </div>
   )
 }
 
