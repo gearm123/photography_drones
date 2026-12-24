@@ -16,7 +16,7 @@ import { richMenuPng } from './lineRichMenuImage.ts'
 
 export const richMenu = {
   size: { width: WIDTH, height: HEIGHT },
-  selected: true,
+  selected: false,
   name: 'Tripframe photographer menu',
   chatBarText: 'Menu · เมนู',
   areas: cells.map((cell, index) => ({

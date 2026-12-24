@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { realLineApi, lineSignatureIsValid, type LineApi, type LineMessage } from '../netlify/functions/line.ts'
 import { handleLineWebhook, lineMessenger, sendReminders, type BotContext, type LineStore, type Person } from '../netlify/functions/lineBot.ts'
-import { allSetCard, bankDetailsCard, clockTime, completeCard, jobFlex, localize, nextMondayLabel, offerFlex, sessionEnd, type Lang } from '../netlify/functions/lineFlex.ts'
+import { allSetCard, bankDetailsCard, clockTime, completeCard, confirmedCard, jobFlex, localize, nextMondayLabel, offerFlex, sessionEnd, type Lang } from '../netlify/functions/lineFlex.ts'
+import { richMenu } from '../netlify/functions/lineRichMenu.ts'
 import { dispatchStart, type BookingRec, type Candidate, type Deps, type Messenger, type Offer, type Payments, type Reliability, type Store } from '../netlify/functions/dispatchEngine.ts'
 
 // Thai letters and marks (not the baht sign).
@@ -214,6 +215,16 @@ assert.ok(offerEn.includes('Accept 20') && offerEn.includes('Decline') && !THAI.
 const offerTh = JSON.stringify(localize([offerNow], 'th'))
 assert.ok(offerTh.includes('รับ 20') && offerTh.includes('ไม่รับ') && offerTh.includes('฿2600') && !/Accept|Decline/.test(offerTh), 'Thai only')
 assert.deepEqual(flexButtons(offerFlex(booking({ mode: 'scheduled', startAt: new Date(clock + 5 * HOUR) }), '8', { amount: 1, currency: 'THB' })), ['"data":"a=accept&o=8&e=30"', '"data":"a=decline&o=8"'])
+// Accepting closes the menu; arriving opens the keyboard for the PIN; declining changes neither.
+{
+  const options = (message: unknown) => [...JSON.stringify(message).matchAll(/"data":"a=(\w+)[^"]*"[^}]*?(?:"inputOption":"(\w+)")?\}/g)].map((match) => [match[1], match[2] ?? null])
+  const pay = { amount: 1, currency: 'THB' }
+  assert.deepEqual(options(offerNow), [['accept', 'closeRichMenu'], ['accept', 'closeRichMenu'], ['accept', 'closeRichMenu'], ['decline', null]])
+  assert.deepEqual(options(offerFlex(booking({ mode: 'scheduled', startAt: new Date(clock + 5 * HOUR) }), '8', pay)), [['accept', 'closeRichMenu'], ['decline', null]])
+  assert.deepEqual(options(confirmedCard(booking(), pay)), [['arrived', 'openKeyboard']])
+  assert.equal(richMenu.selected, false)
+  assert.equal(richMenu.areas.length, 4)
+}
 
 // ---- A whole job over LINE ----
 const people = [

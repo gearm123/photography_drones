@@ -117,8 +117,8 @@ export function offerFlex(booking: BookingRec, offerId: string, pay: Pay): LineM
   const service = serviceTierNames[booking.service as ServiceId] ?? booking.service
   const accept =
     booking.mode === 'now'
-      ? [20, 40, 60].map((minutes) => ({ label: 'Accept', action: postback(both(`Accept ${minutes}`, `รับ ${minutes}`), `a=accept&o=${offerId}&e=${minutes}`), primary: true }))
-      : [{ label: 'Accept', action: postback(both('Accept', 'รับงาน'), `a=accept&o=${offerId}&e=30`), primary: true }]
+      ? [20, 40, 60].map((minutes) => ({ label: 'Accept', action: { ...postback(both(`Accept ${minutes}`, `รับ ${minutes}`), `a=accept&o=${offerId}&e=${minutes}`), inputOption: 'closeRichMenu' }, primary: true }))
+      : [{ label: 'Accept', action: { ...postback(both('Accept', 'รับงาน'), `a=accept&o=${offerId}&e=30`), inputOption: 'closeRichMenu' }, primary: true }]
   const [whenEn, whenTh] = shortWhen(booking)
   const place = clipPlain(booking.placeName, 40)
   const infoEn = `${service} · ${booking.hours}h · ${place} · ${whenEn}`
@@ -173,7 +173,7 @@ export function confirmedCard(booking: BookingRec, pay: Pay): LineMessage {
     buttons.push({ label: 'WhatsApp', action: { type: 'uri', label: 'WhatsApp', uri: `https://wa.me/${digits}` } })
   }
   buttons.push({ label: 'Directions', action: { type: 'uri', label: both('Directions', 'นำทาง'), uri: mapUrl(booking) } })
-  buttons.push({ label: 'Arrived', primary: true, action: postback(both("I've arrived", 'ฉันถึงแล้ว'), `a=arrived&b=${booking.id}`) })
+  buttons.push({ label: 'Arrived', primary: true, action: { ...postback(both("I've arrived", 'ฉันถึงแล้ว'), `a=arrived&b=${booking.id}`), inputOption: 'openKeyboard' } })
   return card(
     both(`Job confirmed: ${who}, ${booking.placeName}. You earn ${money(pay)}.`, `ยืนยันงานแล้ว: ${who}, ${booking.placeName} รายได้ของคุณ ${money(pay)}`),
     both('Job confirmed ✅', 'ยืนยันงานแล้ว ✅'),
