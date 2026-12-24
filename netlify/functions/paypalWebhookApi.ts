@@ -1,5 +1,6 @@
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { sendBookingPush } from '../../src/lib/expoPush.ts'
+import { notify } from './bookingApi.ts'
 import { json, saveFailed } from './leadHttp.ts'
 import { dispatchStart } from './dispatch.ts'
 import { authorizePaypalOrder, paypalSettings, verifyPaypalWebhook } from './paypal.ts'
@@ -13,7 +14,7 @@ type Resource = {
   purchase_units?: { amount?: { currency_code?: unknown; value?: unknown } }[]
 }
 
-export async function paypalWebhook(req: Request, db: QueryDatabase): Promise<Response> {
+export async function paypalWebhook(req: Request, db: QueryDatabase, origin: string): Promise<Response> {
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' })
   const settings = paypalSettings()
   if (!settings?.webhookId) return json(503, { error: 'Webhooks are not configured.' })
@@ -61,6 +62,8 @@ export async function paypalWebhook(req: Request, db: QueryDatabase): Promise<Re
     if (Array.isArray(updated) && updated.length > 0) {
       await sendBookingPush(booking, 'searching')
       await dispatchStart(String(booking.id))
+      // Only the admin sets payment_pending_at, on a manual booking whose notice went out when it was made.
+      if (booking.payment_pending_at == null) await notify({ ...booking, status: 'searching' }, origin)
     }
     return json(200, { ok: true })
   } catch (error) {

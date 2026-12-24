@@ -117,6 +117,8 @@ export type Store = {
   respond(offerId: string, response: 'accepted' | 'declined' | 'expired', at: Date, etaMinutes?: number): Promise<void>
   bump(photographerId: string, field: keyof Reliability): Promise<void>
   openBookings(): Promise<BookingRec[]>
+  /** The photographer's LINE user id, or null when they are not on LINE. */
+  channelOf(photographerId: string): Promise<string | null>
 }
 
 export type Payments = {
@@ -152,13 +154,15 @@ function overlaps(booking: BookingRec, candidate: Candidate): boolean {
   })
 }
 
+/** The rules that also hold when the admin assigns by hand: active, region, service and no overlap. */
+export function isAssignable(booking: BookingRec, candidate: Candidate): boolean {
+  return candidate.active && regionMatches(booking, candidate) && candidate.services.includes(booking.service) && !overlaps(booking, candidate)
+}
+
 export function isEligible(booking: BookingRec, candidate: Candidate, messenger: Messenger): boolean {
   return (
-    candidate.active &&
-    regionMatches(booking, candidate) &&
-    candidate.services.includes(booking.service) &&
+    isAssignable(booking, candidate) &&
     messenger.isLinked(candidate) &&
-    !overlaps(booking, candidate) &&
     (booking.mode !== 'now' || candidate.available)
   )
 }
@@ -427,16 +431,16 @@ export async function redispatch(d: Deps, bookingId: string): Promise<boolean> {
   return true
 }
 
-/** The photographers who could take this booking now, best first. */
-export async function eligibleCandidates(d: Deps, booking: BookingRec, all?: Candidate[]): Promise<Candidate[]> {
-  return ranked((all ?? (await d.store.candidates())).filter((c) => isEligible(booking, c, d.messenger)))
+/** The photographers the admin can assign by hand, best first, with or without LINE or "available". */
+export async function assignableCandidates(d: Deps, booking: BookingRec, all?: Candidate[]): Promise<Candidate[]> {
+  return ranked((all ?? (await d.store.candidates())).filter((c) => isAssignable(booking, c)))
 }
 
-/** Admin: give a searching booking to a chosen eligible photographer, as if they had accepted. */
+/** Admin: give a searching booking to a chosen photographer, as if they had accepted. */
 export async function manualAssign(d: Deps, bookingId: string, photographerId: string, etaMinutes: number): Promise<AcceptResult | { ok: false; error: 'not_searching' | 'not_eligible' }> {
   const booking = await d.store.booking(bookingId)
   if (!booking || booking.status !== 'searching') return { ok: false, error: 'not_searching' }
-  const chosen = (await eligibleCandidates(d, booking)).find((c) => c.id === photographerId)
+  const chosen = (await assignableCandidates(d, booking)).find((c) => c.id === photographerId)
   if (!chosen) return { ok: false, error: 'not_eligible' }
   const [offer] = await d.store.addOffers(bookingId, [photographerId], Math.min(booking.wave || 1, 2), new Date(d.now()))
   return offer ? acceptOffer(d, offer.id, etaMinutes) : { ok: false, error: 'unknown_offer' }
@@ -485,7 +489,8 @@ export async function tick(d: Deps): Promise<void> {
       }
     } else {
       const deadline = checkInDeadline(booking)
-      if (deadline !== null && now > deadline) await unassign(d, booking, 'noShowByPhotographer')
+      // Without LINE the photographer cannot check in: the admin runs the job, so it is never dropped automatically.
+      if (deadline !== null && now > deadline && (await d.store.channelOf(booking.assignedPhotographerId!))) await unassign(d, booking, 'noShowByPhotographer')
     }
   }
 }

@@ -332,9 +332,13 @@ export async function authorizeBooking(booking: Row, db: QueryDatabase, origin: 
 }
 
 /** A failed email never fails the booking; it is already saved and listed in /admin. */
-async function notify(booking: Row, origin: string): Promise<void> {
-  const notice = await submitBookingForm(toNotice(booking), origin)
-  if (!notice.ok) console.error(`booking form notice failed: ${notice.error}`)
+export async function notify(booking: Row, origin: string): Promise<void> {
+  try {
+    const notice = await submitBookingForm(toNotice(booking), origin)
+    if (!notice.ok) console.error(`booking form notice failed: ${notice.error}`)
+  } catch (error) {
+    console.error(`booking form notice failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+  }
 }
 
 /** How the payment page should take this booking's payment. */

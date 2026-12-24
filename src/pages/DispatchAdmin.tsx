@@ -137,7 +137,7 @@ export function DispatchAdmin() {
                             <option value="">Pick a photographer…</option>
                             {booking.eligible.map((person) => (
                               <option key={person.id} value={person.id}>
-                                {person.name} ({person.rating})
+                                {person.name} ({person.rating}){person.onLine ? '' : ' · not on LINE'}
                               </option>
                             ))}
                           </select>
@@ -147,6 +147,31 @@ export function DispatchAdmin() {
                         </span>
                       ) : booking.status === 'searching' ? (
                         <span className="self-center text-sm text-muted">No eligible photographer right now.</span>
+                      ) : null}
+                      {booking.status === 'assigned' || booking.status === 'en_route' ? (
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          disabled={Boolean(busy)}
+                          onClick={() => {
+                            const pin = window.prompt(`Type the customer's PIN for ${booking.reference}`)?.trim()
+                            if (pin && window.confirm(`Mark ${booking.reference} as arrived? This captures the payment and starts the shoot.`)) void dispatchAction(booking, 'arrived', { pin })
+                          }}
+                        >
+                          Arrived
+                        </button>
+                      ) : null}
+                      {booking.status === 'in_progress' ? (
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          disabled={Boolean(busy)}
+                          onClick={() => {
+                            if (window.confirm(`Mark the job ${booking.reference} as done?`)) void dispatchAction(booking, 'job_done')
+                          }}
+                        >
+                          Job done
+                        </button>
                       ) : null}
                       {['searching', 'assigned', 'en_route', 'no_match'].includes(booking.status) ? (
                         <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void dispatchAction(booking, 'redispatch')}>

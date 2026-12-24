@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { inBookingView, inReadinessView, isTestAccount } from '../src/lib/adminViews.ts'
-import { dispatchAction } from '../netlify/functions/adminDispatchApi.ts'
+import { dispatchAction, listDispatch } from '../netlify/functions/adminDispatchApi.ts'
+import { paypalWebhook } from '../netlify/functions/paypalWebhookApi.ts'
 import {
-  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, photographerArrived, photographerAtLocation,
+  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, manualAssign, photographerArrived, photographerAtLocation,
   photographerCancels, ranked, retryPayment, tick,
   type BookingRec, type Candidate, type Deps, type Messenger, type Offer, type Payments, type Reliability, type Store,
 } from '../netlify/functions/dispatchEngine.ts'
@@ -14,7 +15,7 @@ let clock = Date.UTC(2026, 11, 20, 3, 0, 0)
 const zero = (): Reliability => ({ accepted: 0, declined: 0, ignored: 0, cancelledAfterAccept: 0, noShowByPhotographer: 0 })
 const photographer = (id: number, extra: Partial<Candidate> = {}): Candidate => ({
   id: String(id), name: `P${id}`, phone: '+66800000000', location: 'Chaweng', active: true, rating: 4, services: ['phone', 'drone'],
-  available: true, channel: null, language: 'both', payoutReady: true, reliability: zero(), busy: [], ...extra,
+  available: true, channel: `U${id}`, language: 'both', payoutReady: true, reliability: zero(), busy: [], ...extra,
 })
 const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
   id: '1', reference: 'TF-4821', status: 'searching', mode: 'now', service: 'drone', hours: 2, photographerPay: null, startAt: new Date(clock), regionName: 'Koh Samui', country: 'Thailand',
@@ -61,6 +62,7 @@ function world(bookings: BookingRec[], people: Candidate[], options: { linked?: 
       if (o && !o.response) Object.assign(o, { response, respondedAt: at, etaMinutes: eta ?? null })
     },
     async bump(id, field) { const person = store.people.find((p) => p.id === id); if (person) person.reliability[field] += 1 },
+    async channelOf(id) { return store.people.find((p) => p.id === id)?.channel ?? null },
     async openBookings() { return [...store.bookings.values()].filter((b) => ['searching', 'assigned', 'en_route'].includes(b.status)).map((b) => ({ ...b })) },
   }
   const messenger: Messenger = {
@@ -387,6 +389,107 @@ const withTester = await simulate({ async sql() { return [{ id: '7' }] } }, w.de
 assert.equal(withTester.status, 200, 'assigned although nobody is eligible and no offer exists')
 assert.deepEqual([w.store.bookings.get('1')!.status, w.store.bookings.get('1')!.assignedPhotographerId], ['assigned', '7'])
 assert.equal((await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)).status, 409, 'a second accept reports an error')
+
+// ---- Manual assign: LINE and "available" are not needed, the other rules are ----
+{
+  const offLine = { channel: null, available: false }
+  const people = [
+    photographer(1, offLine), photographer(2, { ...offLine, active: false }), photographer(3, { ...offLine, location: 'Phuket' }),
+    photographer(4, { ...offLine, services: ['phone'] }), photographer(5, offLine), photographer(6, { rating: 3 }),
+  ]
+  const other = booking({ id: '2', status: 'assigned', assignedPhotographerId: '5' })
+  w = world([booking(), other], people, { linked: (c) => Boolean(c.channel) })
+  await dispatchStart(w.deps, '1')
+  assert.deepEqual(w.log.sent, ['6'], 'automatic offers are unchanged')
+  const listed = await listDispatch({ async sql(strings: TemplateStringsArray) { return strings.join('').includes('dispatch_offers') ? [] : [{ id: '1', status: 'searching', start_at: new Date(clock) }] } } as never, w.deps)
+  const { bookings: shown } = (await listed.json()) as { bookings: { eligible: { id: string; onLine: boolean }[] }[] }
+  assert.deepEqual(shown[0]!.eligible.map((p) => [p.id, p.onLine]), [['1', false], ['6', true]])
+  for (const id of ['2', '3', '4', '5']) assert.deepEqual(await manualAssign(w.deps, '1', id, 20), { ok: false, error: 'not_eligible' })
+  assert.deepEqual(await manualAssign(w.deps, '1', '1', 20), { ok: true })
+  assert.equal(w.store.bookings.get('1')!.assignedPhotographerId, '1')
+
+  // tick keeps a photographer without LINE; a LINE photographer is still dropped.
+  w.store.bookings.delete('2')
+  clock += 5 * HOUR
+  await tick(w.deps)
+  assert.deepEqual([w.store.bookings.get('1')!.status, w.store.bookings.get('1')!.assignedPhotographerId], ['assigned', '1'])
+  await enRoute(w.deps, '1')
+  await tick(w.deps)
+  assert.deepEqual([w.store.bookings.get('1')!.status, w.store.bookings.get('1')!.assignedPhotographerId], ['en_route', '1'])
+  assert.equal(w.store.people[0]!.reliability.noShowByPhotographer, 0)
+}
+
+// ---- Admin "Arrived" and "Job done", with PayPal live ----
+{
+  Object.assign(process.env, { PAYPAL_ENV: 'live', PAYPAL_CLIENT_ID: 'id', PAYPAL_CLIENT_SECRET: 'secret' })
+  const act = async (deps: Deps, action: string, extra: Record<string, unknown> = {}) => {
+    const response = await dispatchAction(new Request('http://x/api/admin/dispatch/1/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...extra }) }), {} as never, deps)
+    return { status: response.status, body: (await response.json()) as { error?: string } }
+  }
+  w = await assigned()
+  assert.equal((await act(w.deps, 'simulate_pin')).status, 403, 'simulations stay off')
+  assert.equal((await act(w.deps, 'job_done')).status, 409, 'not in progress yet')
+  assert.equal((await act(w.deps, 'arrived')).status, 400)
+  assert.equal(w.store.bookings.get('1')!.status, 'assigned', 'no PIN changes nothing')
+  const wrong = await act(w.deps, 'arrived', { pin: '0000' })
+  assert.match(wrong.body.error!, /4 attempts left/)
+  assert.equal(wrong.body.error!.includes('7391'), false)
+  assert.equal(w.store.bookings.get('1')!.status, 'en_route')
+  assert.equal((await act(w.deps, 'arrived', { pin: '7391' })).status, 200)
+  assert.equal(w.store.bookings.get('1')!.status, 'in_progress')
+  assert.deepEqual(w.log.captured, [undefined])
+  assert.equal((await act(w.deps, 'job_done')).status, 200)
+  assert.deepEqual([w.store.bookings.get('1')!.status, w.log.ledger], ['completed', ['1:job']])
+
+  w = await assigned()
+  for (let i = 0; i < 5; i += 1) await act(w.deps, 'arrived', { pin: '1111' })
+  assert.match((await act(w.deps, 'arrived', { pin: '7391' })).body.error!, /locked/)
+  assert.deepEqual(w.log.captured, [])
+  for (const key of ['PAYPAL_ENV', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET']) delete process.env[key]
+}
+
+// ---- The new booking notice from the PayPal webhook ----
+{
+  Object.assign(process.env, { PAYPAL_ENV: 'sandbox', PAYPAL_CLIENT_ID: 'id', PAYPAL_CLIENT_SECRET: 'secret', PAYPAL_WEBHOOK_ID: 'hook' })
+  const realFetch = globalThis.fetch
+  const realError = console.error
+  console.error = () => {}
+  let notices = 0
+  let formStatus = 200
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input)
+    if (url.endsWith('/forms.html')) {
+      notices += 1
+      return new Response('', { status: formStatus })
+    }
+    return Response.json({ access_token: 't', verification_status: 'SUCCESS', purchase_units: [{ payments: { authorizations: [{ id: 'AUTH', status: 'CREATED' }] } }] })
+  }) as typeof fetch
+
+  const run = async (extra: Record<string, unknown> = {}) => {
+    const row: Record<string, unknown> = { id: 1, reference: 'TF-1', status: 'payment_pending', currency: 'THB', total_amount: 3000, start_at: new Date(clock), service: 'drone', hours: 2, customer_token: 'tok', customer_phone: '+66812345678', payment_pending_at: null, ...extra }
+    const db = {
+      async sql(strings: TemplateStringsArray) {
+        const query = strings.join('?')
+        if (query.includes('SELECT * FROM bookings')) return [{ ...row }]
+        if (!query.includes("SET status = 'searching'") || row.status !== 'payment_pending') return []
+        row.status = 'searching'
+        return [{ id: 1 }]
+      },
+    }
+    const send = () => paypalWebhook(new Request('http://x/api/paypal-webhook', { method: 'POST', body: JSON.stringify({ event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORDER', purchase_units: [{ amount: { currency_code: 'THB', value: '3000' } }] } }) }), db as never, 'http://x')
+    notices = 0
+    const statuses = [(await send()).status, (await send()).status]
+    return { notices, statuses, status: row.status }
+  }
+  assert.deepEqual(await run(), { notices: 1, statuses: [200, 200], status: 'searching' }, 'once per booking')
+  assert.equal((await run({ payment_pending_at: new Date(clock) })).notices, 0, 'a manual booking was announced when it was made')
+  formStatus = 500
+  assert.deepEqual(await run(), { notices: 1, statuses: [200, 200], status: 'searching' }, 'a failed notice does not fail the booking')
+
+  globalThis.fetch = realFetch
+  console.error = realError
+  for (const key of ['PAYPAL_ENV', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_WEBHOOK_ID']) delete process.env[key]
+}
 
 assert.equal(dispatchConfig.checkInRadiusMeters, 300)
 assert.ok(inBookingView('active', 'en_route') && !inBookingView('active', 'completed') && inBookingView('refund', 'refund_requested'))

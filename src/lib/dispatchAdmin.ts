@@ -1,5 +1,5 @@
 export const dispatchAdminActions = [
-  'assign', 'redispatch', 'simulate_accept', 'simulate_decline', 'simulate_checkin', 'simulate_pin', 'simulate_noshow', 'simulate_done',
+  'assign', 'redispatch', 'arrived', 'job_done', 'simulate_accept', 'simulate_decline', 'simulate_checkin', 'simulate_pin', 'simulate_noshow', 'simulate_done',
 ] as const
 
 export type DispatchAdminAction = (typeof dispatchAdminActions)[number]
@@ -52,7 +52,8 @@ export type DispatchBooking = {
   refundedAmount: number
   currency: string
   offers: DispatchOffer[]
-  eligible: { id: string; name: string; rating: number }[]
+  /** Who the admin can assign by hand. */
+  eligible: { id: string; name: string; rating: number; onLine: boolean }[]
 }
 
 export type PhotographerDispatch = {

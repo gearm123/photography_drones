@@ -182,6 +182,11 @@ export function sqlStore(db: QueryDatabase): Store {
       `
     },
 
+    async channelOf(photographerId) {
+      const found = rows(await db.sql`SELECT channel FROM photographer_availability WHERE photographer_id = ${Number(photographerId)}`)[0]
+      return found?.channel == null ? null : text(found.channel)
+    },
+
     async openBookings() {
       return rows(await db.sql`SELECT * FROM bookings WHERE status IN ('searching', 'assigned', 'en_route') ORDER BY id`).map(toBooking)
     },

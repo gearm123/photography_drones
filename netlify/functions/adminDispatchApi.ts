@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { actionIsDispatchSimulation, type DispatchAdminAction } from '../../src/lib/dispatchAdmin.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import {
-  acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, eligibleCandidates, enRoute, manualAssign, photographerAtLocation, redispatch,
+  acceptOffer, arriveBooking, assignableCandidates, completeBooking, customerNoShow, declineOffer, enRoute, manualAssign, photographerAtLocation, redispatch,
   type Deps,
 } from './dispatchEngine.ts'
 import { configuredDeps, sqlLineStore } from './lineStore.ts'
@@ -78,7 +78,7 @@ export async function listDispatch(db: QueryDatabase, deps: Deps = configuredDep
           sentAt: iso(o.sent_at), respondedAt: iso(o.responded_at), response: o.response == null ? null : text(o.response),
           etaMinutes: o.eta_minutes == null ? null : Number(o.eta_minutes),
         })),
-        eligible: record.status === 'searching' ? (await eligibleCandidates(deps, record, candidates)).map((c) => ({ id: c.id, name: c.name, rating: c.rating })) : [],
+        eligible: record.status === 'searching' ? (await assignableCandidates(deps, record, candidates)).map((c) => ({ id: c.id, name: c.name, rating: c.rating, onLine: Boolean(c.channel) })) : [],
       })
     }
     return json(200, { bookings, simulation: simulationAllowed() })
@@ -106,6 +106,19 @@ export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps
       case 'assign': {
         const result = await manualAssign(deps, id, text(parsed.body.photographerId), Number(parsed.body.etaMinutes) || 20)
         return result.ok ? json(200, { ok: true }) : fail(result.error === 'not_eligible' ? 'That photographer is not eligible for this booking.' : 'This booking is not searching.')
+      }
+      case 'arrived': {
+        // The customer's PIN, typed by the admin. It goes through the same check and attempt limit as in LINE.
+        const pin = text(parsed.body.pin).trim()
+        if (!/^\d{4}$/.test(pin)) return fail("Type the customer's 4-digit PIN.", 400)
+        if (!photographerId || (booking.status !== 'assigned' && booking.status !== 'en_route')) return fail('Only an assigned or en route booking can be marked arrived.')
+        if (booking.status === 'assigned') await enRoute(deps, id)
+        const result = await arriveBooking(deps, id, photographerId, pin)
+        if (result.ok) return json(200, { ok: true })
+        if (result.error === 'wrong_pin') return fail(`Wrong PIN. ${result.attemptsLeft} attempts left.`)
+        if (result.error === 'locked') return fail('The PIN is locked after too many wrong attempts.')
+        if (result.error === 'payment_issue') return fail('The payment could not be captured. The booking is now in Payment issue.')
+        return fail('This booking cannot be marked arrived.')
       }
       case 'redispatch':
         return (await redispatch(deps, id)) ? json(200, { ok: true }) : fail('This booking cannot be re-dispatched from its status.')
@@ -141,6 +154,7 @@ export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps
         const result = await customerNoShow(deps, id)
         return result.ok ? json(200, { ok: true, fee: result.fee }) : fail('A no-show needs an en route booking that was checked in.')
       }
+      case 'job_done':
       case 'simulate_done':
         return (await completeBooking(deps, id)) ? json(200, { ok: true }) : fail('Only an in-progress booking can be completed.')
       default:

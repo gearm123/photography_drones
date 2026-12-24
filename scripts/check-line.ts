@@ -61,6 +61,7 @@ function world(bookings: BookingRec[], people: Candidate[], options: { linked?: 
       if (o && !o.response) Object.assign(o, { response, respondedAt: at, etaMinutes: eta ?? null })
     },
     async bump(id, field) { const person = store.people.find((p) => p.id === id); if (person) person.reliability[field] += 1 },
+    async channelOf(id) { return store.people.find((p) => p.id === id)?.channel ?? null },
     async openBookings() { return [...store.bookings.values()].filter((b) => ['searching', 'assigned', 'en_route'].includes(b.status)).map((b) => ({ ...b })) },
   }
   const messenger: Messenger = {
