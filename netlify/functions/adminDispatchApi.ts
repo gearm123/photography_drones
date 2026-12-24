@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { actionIsDispatchSimulation, type DispatchAdminAction } from '../../src/lib/dispatchAdmin.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import {
-  acceptOffer, arriveBooking, assignableCandidates, completeBooking, customerNoShow, declineOffer, enRoute, manualAssign, photographerAtLocation, redispatch,
+  acceptOffer, arriveBooking, assignableCandidates, completeBooking, customerNoShow, declineOffer, dispatchConfig, enRoute, manualAssign, photographerArrived, photographerAtLocation, redispatch,
   type Deps,
 } from './dispatchEngine.ts'
 import { configuredDeps, sqlLineStore } from './lineStore.ts'
@@ -67,6 +67,7 @@ export async function listDispatch(db: QueryDatabase, deps: Deps = configuredDep
         etaMinutes: row.eta_minutes == null ? null : Number(row.eta_minutes),
         checkedInAt: iso(row.checked_in_at),
         checkInUnverified: row.checkin_unverified === true,
+        noShowAllowed: record.status === 'en_route' && record.checkedInAt != null && deps.now() - record.checkedInAt.getTime() >= dispatchConfig.customerNoShowAfterMs,
         rating: row.rating == null ? null : Number(row.rating),
         ratingComment: row.rating_comment == null ? null : text(row.rating_comment),
         pinAttempts: Number(row.pin_attempts ?? 0),
@@ -119,6 +120,19 @@ export async function dispatchAction(req: Request, db: QueryDatabase, deps: Deps
         if (result.error === 'locked') return fail('The PIN is locked after too many wrong attempts.')
         if (result.error === 'payment_issue') return fail('The payment could not be captured. The booking is now in Payment issue.')
         return fail('This booking cannot be marked arrived.')
+      }
+      case 'photographer_here':
+        return (await photographerArrived(deps, id)) ? json(200, { ok: true }) : fail('Only an assigned or en route booking can be checked in.')
+      case 'customer_no_show': {
+        let result
+        try {
+          result = await customerNoShow(deps, id)
+        } catch (error) {
+          console.error(`admin no-show payment failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+          return fail('The no-show fee could not be charged. The booking was not changed.', 502)
+        }
+        if (result.ok) return json(200, { ok: true, fee: result.fee })
+        return fail(result.error === 'too_early' ? 'Wait 15 minutes after the photographer arrived.' : 'This needs an en route booking where the photographer is there.')
       }
       case 'redispatch':
         return (await redispatch(deps, id)) ? json(200, { ok: true }) : fail('This booking cannot be re-dispatched from its status.')

@@ -13,6 +13,9 @@ export const dispatchConfig = {
   /** A "now" booking nobody accepted by then is a no_match. */
   nowNoMatchAfterMs: 10 * MINUTE,
   scheduledAlertBeforeMs: 6 * HOUR,
+  /** A scheduled booking nobody accepted by then is a no_match. */
+  scheduledNoMatchBeforeMs: 2 * HOUR,
+  holdRenewBeforeMs: 24 * HOUR,
   checkInRadiusMeters: 300,
   customerNoShowAfterMs: 15 * MINUTE,
   photographerLateGraceMs: 30 * MINUTE,
@@ -125,6 +128,8 @@ export type Payments = {
   /** Captures the booking's held money: all of it, or `amount` with the rest released. */
   capture(bookingId: string, amount?: number): Promise<void>
   void(bookingId: string): Promise<void>
+  /** Renews an old hold, at most once per booking. Throws when the renewal fails. */
+  renewHold(bookingId: string): Promise<void>
   noShowFee(booking: BookingRec): Promise<number>
   /** Records the photographer's earnings for a finished booking. */
   ledger(bookingId: string, kind: 'job' | 'no_show'): Promise<void>
@@ -466,7 +471,22 @@ export function checkInDeadline(booking: BookingRec): number | null {
   return booking.assignedAt ? booking.assignedAt.getTime() + (booking.etaMinutes ?? 0) * MINUTE + grace : null
 }
 
-/** One pass of the scheduled job: wave 2, no-match, admin alerts and photographer no-shows. */
+/** A booking that someone accepted and then left keeps searching until it starts. */
+async function scheduledNoMatchAt(d: Deps, booking: BookingRec): Promise<number> {
+  const accepted = (await d.store.offers(booking.id)).some((offer) => offer.response === 'accepted')
+  return booking.startAt.getTime() - (accepted ? 0 : dispatchConfig.scheduledNoMatchBeforeMs)
+}
+
+/** A failed renewal is raised to the admin; the booking is not cancelled. */
+async function renewHold(d: Deps, booking: BookingRec): Promise<void> {
+  try {
+    await d.payments.renewHold(booking.id)
+  } catch (error) {
+    await d.messenger.alertAdmin(`Payment problem on ${booking.reference}`, `The card hold could not be renewed: ${error instanceof Error ? error.message : 'unknown error'}`)
+  }
+}
+
+/** One pass of the scheduled job: wave 2, no-match, admin alerts, hold renewals and photographer no-shows. */
 export async function tick(d: Deps): Promise<void> {
   const now = d.now()
   for (const booking of await d.store.openBookings()) {
@@ -478,7 +498,7 @@ export async function tick(d: Deps): Promise<void> {
       const searched = now - booking.dispatchStartedAt.getTime()
       if (booking.mode === 'now' && searched >= dispatchConfig.nowNoMatchAfterMs) {
         await noMatch(d, booking)
-      } else if (booking.mode === 'scheduled' && now >= booking.startAt.getTime()) {
+      } else if (booking.mode === 'scheduled' && now >= (await scheduledNoMatchAt(d, booking))) {
         await noMatch(d, booking)
       } else {
         if (booking.wave === 1 && searched >= dispatchConfig.wave2AfterMs) await sendWave2(d, booking)
@@ -488,6 +508,7 @@ export async function tick(d: Deps): Promise<void> {
         }
       }
     } else {
+      if (booking.mode === 'scheduled' && booking.startAt.getTime() - now <= dispatchConfig.holdRenewBeforeMs) await renewHold(d, booking)
       const deadline = checkInDeadline(booking)
       // Without LINE the photographer cannot check in: the admin runs the job, so it is never dropped automatically.
       if (deadline !== null && now > deadline && (await d.store.channelOf(booking.assignedPhotographerId!))) await unassign(d, booking, 'noShowByPhotographer')

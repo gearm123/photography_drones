@@ -1,5 +1,5 @@
 export const dispatchAdminActions = [
-  'assign', 'redispatch', 'arrived', 'job_done', 'simulate_accept', 'simulate_decline', 'simulate_checkin', 'simulate_pin', 'simulate_noshow', 'simulate_done',
+  'assign', 'redispatch', 'arrived', 'job_done', 'photographer_here', 'customer_no_show', 'simulate_accept', 'simulate_decline', 'simulate_checkin', 'simulate_pin', 'simulate_noshow', 'simulate_done',
 ] as const
 
 export type DispatchAdminAction = (typeof dispatchAdminActions)[number]
@@ -45,6 +45,8 @@ export type DispatchBooking = {
   checkedInAt: string | null
   /** The check-in had no booking coordinates to compare with. */
   checkInUnverified: boolean
+  /** The photographer has been there 15 minutes or more. */
+  noShowAllowed: boolean
   rating: number | null
   ratingComment: string | null
   pinAttempts: number

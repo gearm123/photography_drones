@@ -21,6 +21,33 @@ function settings() {
   return found
 }
 
+async function reauthorize(db: QueryDatabase, booking: Row): Promise<string> {
+  const authorizationId = await reauthorizePaypal(settings(), String(booking.authorization_id), Number(booking.total_amount), String(booking.currency))
+  await db.sql`UPDATE bookings SET authorization_id = ${authorizationId}, authorized_at = now(), updated_at = now() WHERE id = ${Number(booking.id)}`
+  return authorizationId
+}
+
+/**
+ * Renews the hold of an assigned scheduled booking once, when it is over 3 days old. The booking is marked first,
+ * so a failure is not retried; it throws, with the booking row, for the caller to report.
+ */
+export async function renewHold(bookingId: string | number, db: QueryDatabase = database()): Promise<{ failed: Row; reason: string } | null> {
+  const claimed = await db.sql`
+    UPDATE bookings SET hold_renewal_at = now()
+    WHERE id = ${Number(bookingId)} AND hold_renewal_at IS NULL AND mode = 'scheduled' AND status IN ('assigned', 'en_route')
+      AND authorization_id IS NOT NULL AND capture_id IS NULL AND voided_at IS NULL AND authorized_at < ${new Date(Date.now() - HONOR_MS)}
+    RETURNING *
+  `
+  const booking = (Array.isArray(claimed) ? (claimed as Row[]) : [])[0]
+  if (!booking) return null
+  try {
+    await reauthorize(db, booking)
+    return null
+  } catch (error) {
+    return { failed: booking, reason: error instanceof Error ? error.message : 'unknown error' }
+  }
+}
+
 /**
  * Captures all of the booking's held money, or only `amount` (whole currency units); the rest is released.
  * Reauthorizes first when the hold is older than 3 days.
@@ -37,10 +64,7 @@ export async function captureBooking(bookingId: string | number, amount?: number
   const paypal = settings()
   let authorizationId = String(booking.authorization_id)
   const heldSince = new Date(booking.authorized_at as string | Date).getTime()
-  if (!Number.isFinite(heldSince) || Date.now() - heldSince > HONOR_MS) {
-    authorizationId = await reauthorizePaypal(paypal, authorizationId, total, String(booking.currency))
-    await db.sql`UPDATE bookings SET authorization_id = ${authorizationId}, authorized_at = now(), updated_at = now() WHERE id = ${Number(booking.id)}`
-  }
+  if (!Number.isFinite(heldSince) || Date.now() - heldSince > HONOR_MS) authorizationId = await reauthorize(db, booking)
   const captureId = await capturePaypalAuthorization(paypal, authorizationId, value, String(booking.currency))
   await db.sql`
     UPDATE bookings SET capture_id = ${captureId}, captured_amount = ${value}, paid_at = now(), updated_at = now()

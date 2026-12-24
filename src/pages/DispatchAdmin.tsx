@@ -161,6 +161,31 @@ export function DispatchAdmin() {
                           Arrived
                         </button>
                       ) : null}
+                      {(booking.status === 'assigned' || booking.status === 'en_route') && !booking.checkedInAt ? (
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          disabled={Boolean(busy)}
+                          onClick={() => {
+                            if (window.confirm(`Is the photographer at the meeting point for ${booking.reference}? This starts the 15 minute wait for the customer.`)) void dispatchAction(booking, 'photographer_here')
+                          }}
+                        >
+                          Photographer is there
+                        </button>
+                      ) : null}
+                      {booking.status === 'en_route' && booking.checkedInAt ? (
+                        <button
+                          type="button"
+                          className={`${buttonClass} border-clay text-clay`}
+                          disabled={Boolean(busy) || !booking.noShowAllowed}
+                          title={booking.noShowAllowed ? undefined : 'Available 15 minutes after the photographer arrived.'}
+                          onClick={() => {
+                            if (window.confirm(`The customer did not come to ${booking.reference}? This charges the no-show fee and closes the booking.`)) void dispatchAction(booking, 'customer_no_show')
+                          }}
+                        >
+                          {booking.noShowAllowed ? "Customer didn't come" : "Customer didn't come (after 15 min)"}
+                        </button>
+                      ) : null}
                       {booking.status === 'in_progress' ? (
                         <button
                           type="button"

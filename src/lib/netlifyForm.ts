@@ -97,6 +97,8 @@ export type BookingNotice = {
   total: string
   meetingPoint: string
   notes: string
+  /** Set for a follow-up about a booking that was already announced; it leads the email subject. */
+  problem?: string
 }
 
 export async function submitBookingForm(
@@ -107,7 +109,7 @@ export async function submitBookingForm(
   const params = new URLSearchParams({
     'form-name': 'new-booking',
     'bot-field': '',
-    subject: `New Tripframe booking ${booking.reference}: ${clip(booking.customerName, 80)}`,
+    subject: `${booking.problem ? `${booking.problem}:` : 'New'} Tripframe booking ${booking.reference}: ${clip(booking.customerName, 80)}`,
     'booking-id': booking.bookingId,
     reference: booking.reference,
     'customer-whatsapp': booking.customerWhatsapp,

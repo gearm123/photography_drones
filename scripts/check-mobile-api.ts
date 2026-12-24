@@ -68,9 +68,10 @@ assert.equal(regionFor(samui.lat, samui.lng)?.id, 'koh-samui')
 assert.equal(regionFor(40.4, -3.7), null)
 const region = regionFor(samui.lat, samui.lng)!
 const hoursFromNow = (h: number) => new Date(Date.now() + h * 3600_000)
-assert.ok(scheduledStart(hoursFromNow(2).toISOString(), region))
-assert.equal(scheduledStart(hoursFromNow(0.5).toISOString(), region), null)
-assert.equal(scheduledStart(hoursFromNow(73).toISOString(), region), null)
+assert.ok(scheduledStart(hoursFromNow(4.01).toISOString(), region))
+assert.ok(scheduledStart(hoursFromNow(167.9).toISOString(), region))
+assert.equal(scheduledStart(hoursFromNow(3.9).toISOString(), region), null)
+assert.equal(scheduledStart(hoursFromNow(168.1).toISOString(), region), null)
 assert.equal(scheduledStart('not a date', region), null)
 // No zone: read as Bangkok time (UTC+7).
 const bangkokLocal = new Date(Date.now() + 5 * 3600_000 + 7 * 3600_000).toISOString().slice(0, 16)
@@ -102,8 +103,8 @@ const bookingDb: QueryDatabase = {
 }
 let extra: Record<string, unknown> = {}
 const post = (body: unknown) => createBooking(new Request('http://x/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), bookingDb, 'http://x')
-const request = { service: 'drone', hours: 2, mode: 'scheduled', startAt: hoursFromNow(3).toISOString(), location: { ...samui, placeName: 'Chaweng Beach', notes: 'By the pier' }, customerName: 'Tess', customerPhone: '+66812345678' }
-assert.equal((await post({ ...request, startAt: hoursFromNow(80).toISOString() })).status, 400)
+const request = { service: 'drone', hours: 2, mode: 'scheduled', startAt: hoursFromNow(5).toISOString(), location: { ...samui, placeName: 'Chaweng Beach', notes: 'By the pier' }, customerName: 'Tess', customerPhone: '+66812345678' }
+assert.equal((await post({ ...request, startAt: hoursFromNow(200).toISOString() })).status, 400)
 assert.equal((await post({ ...request, startAt: undefined })).status, 400)
 assert.equal((await post({ ...request, location: { ...request.location, lat: 40.4, lng: -3.7 } })).status, 400)
 assert.equal((await post({ ...request, mode: 'later' })).status, 400)

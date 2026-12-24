@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { inBookingView, inReadinessView, isTestAccount } from '../src/lib/adminViews.ts'
 import { dispatchAction, listDispatch } from '../netlify/functions/adminDispatchApi.ts'
 import { paypalWebhook } from '../netlify/functions/paypalWebhookApi.ts'
+import { sqlPayments } from '../netlify/functions/dispatchStore.ts'
 import {
   acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, manualAssign, photographerArrived, photographerAtLocation,
   photographerCancels, ranked, retryPayment, tick,
@@ -26,7 +27,7 @@ const booking = (extra: Partial<BookingRec> = {}): BookingRec => ({
 
 function world(bookings: BookingRec[], people: Candidate[], options: { linked?: (c: Candidate) => boolean; captureFails?: boolean } = {}) {
   const store = { bookings: new Map(bookings.map((b) => [b.id, b])), offers: [] as Offer[], people }
-  const log = { sent: [] as string[], assignments: [] as { to: string; text: string }[], taken: [] as string[], customer: [] as string[], admin: [] as string[], captured: [] as (number | undefined)[], voided: 0, ledger: [] as string[] }
+  const log = { sent: [] as string[], assignments: [] as { to: string; text: string }[], taken: [] as string[], customer: [] as string[], admin: [] as string[], captured: [] as (number | undefined)[], voided: 0, ledger: [] as string[], renewed: [] as string[] }
   const api: Store = {
     async booking(id) { const b = store.bookings.get(id); return b ? { ...b } : null },
     async update(id, patch, whileStatus) {
@@ -78,6 +79,10 @@ function world(bookings: BookingRec[], people: Candidate[], options: { linked?: 
     async capture(_id, amount) {
       if (options.captureFails) throw new Error('hold expired')
       log.captured.push(amount)
+    },
+    async renewHold(id) {
+      log.renewed.push(id)
+      if (options.captureFails) throw new Error('hold expired')
     },
     async void() { log.voided += 1 },
     async noShowFee() { return 1500 },
@@ -361,7 +366,7 @@ await tick(w.deps)
 assert.equal(w.store.bookings.get('1')!.status, 'no_match')
 assert.equal(w.log.voided, 1)
 
-// Scheduled: admin alert 6 h before start (once), no_match at start.
+// Scheduled: admin alert 6 h before start (once), no_match 2 h before start.
 w = world([booking({ mode: 'scheduled', startAt: new Date(clock + 8 * HOUR) })], [])
 await dispatchStart(w.deps, '1')
 clock += 2 * HOUR - MIN
@@ -372,10 +377,42 @@ await tick(w.deps)
 await tick(w.deps)
 assert.equal(w.log.admin.filter((s) => s.includes('No photographer yet')).length, 1)
 assert.equal(w.store.bookings.get('1')!.status, 'searching')
-clock += 6 * HOUR
+clock += 4 * HOUR - MIN
+await tick(w.deps)
+assert.equal(w.store.bookings.get('1')!.status, 'searching')
+clock += MIN
 await tick(w.deps)
 assert.equal(w.store.bookings.get('1')!.status, 'no_match')
 assert.equal(w.log.voided, 1)
+
+// Accepted, then dropped inside the last 2 hours: the search goes on until the start.
+w = world([booking({ mode: 'scheduled', startAt: new Date(clock + 5 * HOUR) })], [photographer(1), photographer(2)])
+await dispatchStart(w.deps, '1')
+await acceptOffer(w.deps, '1', 15)
+clock += 4 * HOUR
+await photographerCancels(w.deps, '1', '1')
+await tick(w.deps)
+assert.equal(w.store.bookings.get('1')!.status, 'searching')
+clock += HOUR
+await tick(w.deps)
+assert.equal(w.store.bookings.get('1')!.status, 'no_match')
+
+// The hold is looked at from 24 hours before an assigned scheduled booking; a failure only alerts.
+for (const captureFails of [false, true]) {
+  w = world([booking({ mode: 'scheduled', startAt: new Date(clock + 30 * HOUR) })], [photographer(1)], { captureFails })
+  await dispatchStart(w.deps, '1')
+  await acceptOffer(w.deps, '1', 15)
+  await tick(w.deps)
+  assert.deepEqual(w.log.renewed, [])
+  clock += 6 * HOUR
+  await tick(w.deps)
+  assert.deepEqual(w.log.renewed, ['1'])
+  assert.equal(w.store.bookings.get('1')!.status, 'assigned')
+  assert.equal(w.log.admin.includes('Payment problem on TF-4821'), captureFails)
+}
+w = await assigned()
+await tick(w.deps)
+assert.deepEqual(w.log.renewed, [], 'not for "now" bookings')
 
 // ---- Admin "Simulate accept" with no open offer assigns the test photographer ----
 const simulate = (db: unknown, deps: Deps) =>
@@ -445,6 +482,72 @@ assert.equal((await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)).
   for (let i = 0; i < 5; i += 1) await act(w.deps, 'arrived', { pin: '1111' })
   assert.match((await act(w.deps, 'arrived', { pin: '7391' })).body.error!, /locked/)
   assert.deepEqual(w.log.captured, [])
+  for (const key of ['PAYPAL_ENV', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET']) delete process.env[key]
+}
+
+// ---- Admin "Photographer is there" and "Customer didn't come", with PayPal live ----
+{
+  Object.assign(process.env, { PAYPAL_ENV: 'live', PAYPAL_CLIENT_ID: 'id', PAYPAL_CLIENT_SECRET: 'secret' })
+  const act = async (deps: Deps, action: string) =>
+    (await dispatchAction(new Request('http://x/api/admin/dispatch/1/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) }), {} as never, deps)).status
+  w = await assigned()
+  assert.equal(await act(w.deps, 'customer_no_show'), 409, 'the photographer is not there yet')
+  assert.equal(await act(w.deps, 'photographer_here'), 200)
+  assert.equal(w.store.bookings.get('1')!.status, 'en_route')
+  clock += 15 * MIN - 1
+  assert.equal(await act(w.deps, 'customer_no_show'), 409)
+  clock += 1
+  assert.equal(await act(w.deps, 'customer_no_show'), 200)
+  assert.deepEqual([w.store.bookings.get('1')!.status, w.log.captured, w.log.ledger], ['completed_no_show', [1500], ['1:no_show']])
+
+  const realError = console.error
+  console.error = () => {}
+  w = await assigned({ captureFails: true })
+  await act(w.deps, 'photographer_here')
+  clock += 15 * MIN
+  assert.equal(await act(w.deps, 'customer_no_show'), 502)
+  assert.equal(w.store.bookings.get('1')!.status, 'en_route', 'a failed charge changes nothing')
+  console.error = realError
+  for (const key of ['PAYPAL_ENV', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET']) delete process.env[key]
+}
+
+// ---- Renewing a PayPal hold: once, and a failure emails the booking notice ----
+{
+  Object.assign(process.env, { PAYPAL_ENV: 'sandbox', PAYPAL_CLIENT_ID: 'id2', PAYPAL_CLIENT_SECRET: 'secret' })
+  const realFetch = globalThis.fetch
+  let reauthorizeStatus = 200
+  let calls: string[] = []
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    if (url.endsWith('/forms.html')) {
+      calls.push(new URLSearchParams(String(init?.body)).get('subject')!)
+      return new Response('')
+    }
+    if (url.endsWith('/reauthorize')) {
+      calls.push('reauthorize')
+      return Response.json({ id: 'AUTH2' }, { status: reauthorizeStatus })
+    }
+    return Response.json({ access_token: 't' })
+  }) as typeof fetch
+  for (const status of [200, 422]) {
+    reauthorizeStatus = status
+    calls = []
+    let marked = false
+    const db = {
+      async sql(strings: TemplateStringsArray) {
+        if (!strings.join('?').includes('SET hold_renewal_at')) return [{ name: 'Ada' }]
+        if (marked) return []
+        marked = true
+        return [{ id: 1, reference: 'TF-1', customer_name: 'Tess', authorization_id: 'AUTH', total_amount: 3000, currency: 'THB', start_at: new Date(clock), service: 'drone' }]
+      },
+    }
+    const payments = sqlPayments(db as never)
+    if (status === 200) await payments.renewHold('1')
+    else await assert.rejects(payments.renewHold('1'), /reauthorize returned 422/)
+    await payments.renewHold('1')
+    assert.deepEqual(calls, status === 200 ? ['reauthorize'] : ['reauthorize', 'Payment problem: Tripframe booking TF-1: Tess'])
+  }
+  globalThis.fetch = realFetch
   for (const key of ['PAYPAL_ENV', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET']) delete process.env[key]
 }
 

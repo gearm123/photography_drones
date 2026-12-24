@@ -2,7 +2,8 @@
 import { sendBookingPush } from '../../src/lib/expoPush.ts'
 import { loadPricing, noShowFee } from '../../src/lib/pricing.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
-import { captureBooking, voidBooking } from './bookingPayments.ts'
+import { notify } from './bookingApi.ts'
+import { captureBooking, renewHold, voidBooking } from './bookingPayments.ts'
 import { recordLedger } from './earnings.ts'
 import type { BookingRec, Candidate, Deps, Messenger, Offer, Payments, Reliability, Store } from './dispatchEngine.ts'
 
@@ -234,6 +235,14 @@ export function sqlPayments(db: QueryDatabase): Payments {
     },
     async void(bookingId) {
       await voidBooking(bookingId, db)
+    },
+    async renewHold(bookingId) {
+      const problem = await renewHold(bookingId, db)
+      if (!problem) return
+      const found = rows(await db.sql`SELECT name FROM photographer_leads WHERE id = ${Number(problem.failed.assigned_photographer_id)}`)[0]
+      const origin = process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://photography-invite.netlify.app'
+      await notify(problem.failed, origin, { problem: 'Payment problem', photographer: text(found?.name) })
+      throw new Error(problem.reason)
     },
     async noShowFee(booking) {
       const total = Number(rows(await db.sql`SELECT total_amount FROM bookings WHERE id = ${Number(booking.id)}`)[0]?.total_amount ?? 0)

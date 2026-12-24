@@ -78,6 +78,7 @@ function world(bookings: BookingRec[], people: Candidate[], options: { linked?: 
       if (options.captureFails) throw new Error('hold expired')
       log.captured.push(amount)
     },
+    async renewHold() {},
     async void() { log.voided += 1 },
     async noShowFee() { return 1500 },
     async ledger(id, kind) { log.ledger.push(`${id}:${kind}`) },

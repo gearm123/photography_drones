@@ -82,7 +82,7 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
   if (mode === 'now') startAt = new Date()
   else if (mode === 'scheduled' && region) {
     startAt = scheduledStart(body.startAt, region)
-    if (!startAt) fields.startAt = 'Choose a time between 1 hour and 72 hours from now.'
+    if (!startAt) fields.startAt = 'Choose a time between 4 hours and 7 days from now.'
   }
 
   try {
@@ -332,9 +332,9 @@ export async function authorizeBooking(booking: Row, db: QueryDatabase, origin: 
 }
 
 /** A failed email never fails the booking; it is already saved and listed in /admin. */
-export async function notify(booking: Row, origin: string): Promise<void> {
+export async function notify(booking: Row, origin: string, changes: Partial<BookingNotice> = {}): Promise<void> {
   try {
-    const notice = await submitBookingForm(toNotice(booking), origin)
+    const notice = await submitBookingForm({ ...toNotice(booking), ...changes }, origin)
     if (!notice.ok) console.error(`booking form notice failed: ${notice.error}`)
   } catch (error) {
     console.error(`booking form notice failed: ${error instanceof Error ? error.message : 'unknown error'}`)
