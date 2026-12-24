@@ -148,13 +148,13 @@ if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !priv
 // Every customer page states the delivery terms.
 for (const name of ['index.html', 'he/index.html', 'fr/index.html', 'ru/index.html', 'th/index.html', 'customers/index.html', 'terms/index.html', 'refunds/index.html', ...landingSlugs.map((slug) => `${slug}/index.html`)]) {
   const html = readFileSync(path.resolve('dist', name), 'utf8')
-  if (!html.includes(`${delivery.photosPerHour} `) || !html.includes('Google Drive') || (!/^(terms|refunds)/.test(name) && !html.includes('"@type":"FAQPage"') && !html.includes('"@type": "FAQPage"'))) {
+  if (!html.includes(`${delivery.photosPerHour} `) || !/WhatsApp|וואטסאפ/.test(html) || html.includes('Google Drive') || (!/^(terms|refunds)/.test(name) && !html.includes('"@type":"FAQPage"') && !html.includes('"@type": "FAQPage"'))) {
     throw new Error(`${name} is missing the photo delivery terms`)
   }
 }
 
 // What photographers owe Tripframe is not a customer term.
-if (/same link/i.test(photoAnswer)) throw new Error('Photographer wording reached the customer terms')
+if (/tell Tripframe/i.test(photoAnswer)) throw new Error('Photographer wording reached the customer terms')
 
 // Draft notes must never reach a public page.
 for (const name of readdirSync(path.resolve('dist'), { recursive: true })) {

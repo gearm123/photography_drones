@@ -46,7 +46,7 @@ export const th: Copy = {
     title: 'สามขั้นตอน ไม่ต้องตามหาเอง',
     intro: 'นักเดินทางจองออนไลน์ ช่างภาพสมัครบนเว็บไซต์นี้',
     photosQuestion: 'จะได้รับรูปกี่รูป และเมื่อไร',
-    photosAnswer: `อย่างน้อย ${delivery.photosPerHour} รูปต่อหนึ่งชั่วโมงที่จอง รูปจากกล้องจะได้รับการแต่งภาพ รูปจากโทรศัพท์ส่งภายใน ${delivery.phoneHours} ชั่วโมงหลังถ่าย รูปจากกล้องส่งภายใน ${delivery.cameraDays} วัน ช่างภาพจะส่งลิงก์ Google Drive ให้คุณทาง WhatsApp`,
+    photosAnswer: `อย่างน้อย ${delivery.photosPerHour} รูปต่อหนึ่งชั่วโมงที่จอง รูปจากกล้องจะได้รับการแต่งภาพ รูปจากโทรศัพท์ส่งภายใน ${delivery.phoneHours} ชั่วโมงหลังถ่าย รูปจากกล้องส่งภายใน ${delivery.cameraDays} วัน ช่างภาพจะส่งรูปให้คุณทาง WhatsApp`,
     steps: [
       {
         title: 'ส่งคำขอออนไลน์',

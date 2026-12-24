@@ -1,6 +1,6 @@
 // LINE message builders. Texts are written once in English and Thai with both(); localize() keeps one side for the photographer's language.
 // Pure functions, so they are easy to test.
-import { photoBrief, photosDueAt } from '../../src/content/delivery.ts'
+import { photoBrief, photoCount, photosDueAt, sendPhotos } from '../../src/content/delivery.ts'
 import { REFUND_WINDOW_MS } from '../../src/lib/earnings.ts'
 import { serviceTierNames, type ServiceId } from '../../src/lib/pricing.ts'
 import type { BookingRec } from './dispatchEngine.ts'
@@ -229,10 +229,10 @@ type Delivered = Pick<BookingRec, 'service' | 'hours' | 'sessionStartedAt'>
 function deliveryReminder(job: Delivered, nowMs: number): string {
   const due = new Date(photosDueAt(job.service, job.sessionStartedAt ? sessionEnd(job.sessionStartedAt, job.hours).getTime() : nowMs))
   const format = (locale: string) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Bangkok' }).format(due)
-  const count = photoBrief(job.service, job.hours)
+  const count = photoCount(job.service, job.hours)
   return both(
-    `Send the Google Drive link to the customer on WhatsApp by ${format('en-GB')}. ${count.en}`,
-    `ส่งลิงก์ Google Drive ให้ลูกค้าทาง WhatsApp ภายใน ${format('th-TH')} ${count.th}`,
+    `Photos: ${count.en}, due by ${format('en-GB')}. ${sendPhotos.en}`,
+    `รูปภาพ: ${count.th} ส่งภายใน ${format('th-TH')} ${sendPhotos.th}`,
   )
 }
 

@@ -45,7 +45,7 @@ export const he: Copy = {
     title: 'שלושה צעדים. בלי לחפש בכל מקום.',
     intro: 'מטיילים מזמינים אונליין. צלמים מגישים מועמדות באתר הזה.',
     photosQuestion: 'כמה תמונות מקבלים, ומתי?',
-    photosAnswer: `לפחות ${delivery.photosPerHour} תמונות לכל שעה שהוזמנה. תמונות ממצלמה עוברות עריכה. תמונות מהטלפון מגיעות תוך ${delivery.phoneHours} שעות מהסשן, ותמונות ממצלמה תוך ${delivery.cameraDays} ימים. הצלם שולח לכם קישור Google Drive בוואטסאפ.`,
+    photosAnswer: `לפחות ${delivery.photosPerHour} תמונות לכל שעה שהוזמנה. תמונות ממצלמה עוברות עריכה. תמונות מהטלפון מגיעות תוך ${delivery.phoneHours} שעות מהסשן, ותמונות ממצלמה תוך ${delivery.cameraDays} ימים. הצלם שולח לכם את התמונות בוואטסאפ.`,
     steps: [
       {
         title: 'שולחים בקשה אונליין.',

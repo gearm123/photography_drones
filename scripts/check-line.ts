@@ -232,11 +232,11 @@ assert.deepEqual(flexButtons(offerFlex(booking({ mode: 'scheduled', startAt: new
   const job = booking({ service: 'camera', hours: 2, sessionStartedAt: new Date(Date.UTC(2026, 11, 25, 3)) })
   for (const card of [offerFlex(job, '9', pay), confirmedCard(job, pay), completeCard(pay, clock, job)]) {
     const [en, th] = [JSON.stringify(localize([card], 'en')), JSON.stringify(localize([card], 'th'))]
-    assert.ok(en.includes('60+, edited, within 5 days') && en.includes('Google Drive') && en.includes('WhatsApp') && en.includes('Send Tripframe the same link before you are paid'))
-    assert.ok(th.includes('อย่างน้อย 60 รูป') && th.includes('ภายใน 5 วัน') && th.includes('ให้ Tripframe ก่อนรับเงิน'))
+    assert.ok(en.includes('60+, edited') && en.includes('Send the photos to the customer on WhatsApp, then tell Tripframe when they’re sent.') && !/Drive|link/.test(en.slice(en.indexOf('Photos:'), en.indexOf('they’re sent'))))
+    assert.ok(th.includes('อย่างน้อย 60 รูป') && th.includes('แจ้ง Tripframe เมื่อส่งแล้ว') && !th.includes('Drive'))
   }
   assert.ok(JSON.stringify(localize([completeCard(pay, clock, job)], 'en')).includes('by 30 Dec'), 'five days after the session ends')
-  assert.ok(JSON.stringify(localize([completeCard(pay, clock, booking({ service: 'phone', hours: 1 }))], 'en')).includes('30+, within 24 hours'))
+  assert.ok(JSON.stringify(localize([completeCard(pay, clock, booking({ service: 'phone', hours: 1, sessionStartedAt: new Date(Date.UTC(2026, 11, 25, 3)) }))], 'en')).includes('30+, due by 26 Dec'), '24 hours after the session ends')
 }
 
 // ---- A whole job over LINE ----

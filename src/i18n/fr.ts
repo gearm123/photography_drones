@@ -49,7 +49,7 @@ export const fr: Copy = {
     intro:
       'Les voyageurs réservent en ligne. Les photographes candidatent sur ce site.',
     photosQuestion: 'Combien de photos vais-je recevoir, et quand ?',
-    photosAnswer: `Au moins ${delivery.photosPerHour} photos par heure réservée. Les photos prises à l’appareil sont retouchées. Les photos au téléphone arrivent dans les ${delivery.phoneHours} heures après la séance, celles à l’appareil dans les ${delivery.cameraDays} jours. Votre photographe vous envoie un lien Google Drive sur WhatsApp.`,
+    photosAnswer: `Au moins ${delivery.photosPerHour} photos par heure réservée. Les photos prises à l’appareil sont retouchées. Les photos au téléphone arrivent dans les ${delivery.phoneHours} heures après la séance, celles à l’appareil dans les ${delivery.cameraDays} jours. Votre photographe vous envoie les photos sur WhatsApp.`,
     steps: [
       {
         title: 'Demandez en ligne.',

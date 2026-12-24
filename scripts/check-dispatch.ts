@@ -724,7 +724,7 @@ console.log('dispatch engine checks passed')
   const details = jobDetailsText(job)
   for (const part of ['TF-4821', 'Tess', job.whatsappUrl, job.placeName, job.mapUrl, 'By the pier', 'Ask the customer for their 4-digit PIN when you meet. Send it to us to start the job.']) assert.ok(details.includes(part), `details have ${part}`)
   for (const secret of ['Traveler', '7391', '3000', '2,550']) assert.ok(!details.includes(secret), `details hide ${secret}`)
-  for (const message of [offer, details]) assert.ok(message.includes('Photos: 60+, edited, within 5 days') && message.includes('อย่างน้อย 60 รูป') && message.includes('Send Tripframe the same link') && message.includes('ให้ Tripframe ก่อนรับเงิน'), 'photo terms in both languages')
+  for (const message of [offer, details]) assert.ok(message.includes('Photos: 60+, edited, within 5 days') && message.includes('อย่างน้อย 60 รูป') && message.includes('then tell Tripframe') && message.includes('แจ้ง Tripframe เมื่อส่งแล้ว') && !message.includes('Drive'), 'photo terms in both languages')
   assert.ok(jobOfferText({ ...job, mode: 'now', photographerPay: null }).includes('As soon as possible'))
   assert.deepEqual(['searching', 'assigned', 'en_route', 'completed', 'no_match'].map(jobMessageKind), ['offer', 'details', 'details', null, null])
 }
