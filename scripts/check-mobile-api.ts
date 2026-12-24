@@ -4,7 +4,7 @@ import adminLeads from '../netlify/functions/admin-leads.ts'
 import { cancelBooking, cancelPreview, createBooking, readBooking, summary } from '../netlify/functions/bookingApi.ts'
 import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
-import { createPaypalOrder, paypalLocale, paypalPayer } from '../netlify/functions/paypal.ts'
+import { createPaypalOrder, paypalLocale, paypalOrderLocale, paypalPayer } from '../netlify/functions/paypal.ts'
 import { launchRegions, regionById, regionByIdOrName, regionFor } from '../src/lib/regions.ts'
 import { customerBookingUrl } from '../src/lib/bookingLink.ts'
 import { placeOf } from '../src/lib/publicPlace.ts'
@@ -377,6 +377,37 @@ try {
   assert.deepEqual(paypalPayer({ name: 'Dan', phone: '+972501234567' })?.phone, { phone_type: 'MOBILE', phone_number: { national_number: '501234567' } })
 
   for (const [input, expected] of [['th-TH', 'th-TH'], ['en-US', 'en-US'], ['he-IL', 'he-IL'], ['th_th', 'th-TH'], ['english', 'en-US'], ['', 'en-US'], [undefined, 'en-US'], [5, 'en-US']] as const) assert.equal(paypalLocale(input), expected)
+  // The checkout locale is the browser's language in the phone number's country.
+  for (const [browser, phone, expected] of [
+    ['en-US', '+972501234567', 'en-IL'], ['he-IL', '+972501234567', 'he-IL'], ['en-GB', '+4915112345678', 'en-DE'], ['he', '+972501234567', 'he-IL'],
+    ['en-CA', '+14165551234', 'en-CA'], ['en-US', '+14165551234', 'en-US'], ['en-GB', '+12125551234', 'en-US'], [undefined, '+972501234567', 'en-IL'],
+    ['en-GB', '+37251234567', 'en-GB'], ['fr-FR', 'abc', 'fr-FR'], ['th-TH', undefined, 'th-TH'],
+  ] as const) assert.equal(paypalOrderLocale(browser, phone), expected)
+  // A rejected locale is retried once with en-US, keeping the payer; a rejected payer is still dropped.
+  for (const rejectPayer of [false, true]) {
+    const tries: [string, boolean, string | null][] = []
+    const saved = [globalThis.fetch, console.error] as const
+    console.error = () => {}
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/oauth2/token')) return Response.json({ access_token: 'x', expires_in: 3600 })
+      const body = JSON.parse(String(init?.body))
+      const locale = body.payment_source.paypal.experience_context.locale
+      tries.push([locale, Boolean(body.payer), new Headers(init?.headers).get('paypal-request-id')])
+      if (locale !== 'en-US') return Response.json({ name: 'INVALID_REQUEST', details: [{ field: '/payment_source/paypal/experience_context/locale' }] }, { status: 400 })
+      if (rejectPayer && body.payer) return Response.json({ name: 'UNPROCESSABLE_ENTITY' }, { status: 422 })
+      return Response.json({ id: 'O2', links: [{ rel: 'payer-action', href: 'https://pay.example/O2' }] })
+    }) as typeof fetch
+    try {
+      await createPaypalOrder({ env: 'sandbox', clientId: 'c', secret: 's', webhookId: '' }, { reference: 'TF-8', totalAmount: 1150, currency: 'THB', payer: { phone: '+4915112345678' }, locale: 'he-IL' })
+      assert.deepEqual(tries, [
+        ['he-DE', true, 'tripframe-order-TF-8'],
+        ['en-US', true, 'tripframe-order-TF-8-enus'],
+        ...(rejectPayer ? [['en-US', false, 'tripframe-order-TF-8-nopayer-enus']] : []),
+      ])
+    } finally {
+      ;[globalThis.fetch, console.error] = saved
+    }
+  }
   // The order asks for guest checkout, and a rejected payer is retried once without it.
   const sent: Record<string, any>[] = []
   const realFetch = globalThis.fetch

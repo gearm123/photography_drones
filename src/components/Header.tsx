@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useLanguage } from '../i18n/LanguageContext.tsx'
+import { BOOKING_URL } from '../seo/site.ts'
 
-export function Logo({ tone = 'ink' }: { tone?: 'ink' | 'foam' }) {
+export function Logo({ tone = 'ink', href = '#top' }: { tone?: 'ink' | 'foam'; href?: string }) {
   const color = tone === 'foam' ? '#fffcf8' : '#1a1814'
   return (
-    <a href="#top" className="inline-flex items-center gap-2.5">
+    <a href={href} className="inline-flex items-center gap-2.5">
       <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
         <circle cx="16" cy="16" r="11" fill="none" stroke={color} strokeWidth="1.6" />
         <circle cx="16" cy="16" r="3" fill={color} />
@@ -40,17 +41,18 @@ export function Header() {
     <header className="sticky top-0 z-30 border-b border-line/80 bg-paper/90 backdrop-blur-md">
       <div className="header-safe mx-auto flex max-w-6xl items-center justify-between gap-4 py-3.5">
         <Logo />
-        <nav aria-label={t.header.nav} className="hidden items-center gap-7 lg:flex">
+        <nav aria-label={t.header.nav} className="hidden items-center gap-5 lg:flex xl:gap-7">
           {links.map((link) => (
-            <a key={link.href} href={link.href} className="text-sm text-muted hover:text-ink">
+            <a key={link.href} href={link.href} className="text-sm whitespace-nowrap text-muted hover:text-ink">
               {link.label}
             </a>
           ))}
           <a
-            href="#photographers"
-            className="inline-flex min-h-11 items-center rounded-full bg-ink px-4 text-sm font-medium text-foam hover:bg-sea"
+            href={BOOKING_URL}
+            data-book
+            className="inline-flex min-h-11 items-center rounded-full bg-ink whitespace-nowrap px-4 text-sm font-medium text-foam hover:bg-sea"
           >
-            {t.header.join}
+            {t.header.book}
           </a>
         </nav>
         <button
@@ -79,8 +81,17 @@ export function Header() {
             ))}
             <li>
               <a
-                href="#photographers"
+                href={BOOKING_URL}
+                data-book
                 className="mt-2 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-ink px-4 text-sm font-medium text-foam"
+              >
+                {t.header.book}
+              </a>
+            </li>
+            <li>
+              <a
+                href="#photographers"
+                className="mt-2 inline-flex min-h-12 w-full items-center justify-center rounded-full border border-line px-4 text-sm font-medium"
                 onClick={() => setOpen(false)}
               >
                 {t.header.join}

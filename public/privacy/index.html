@@ -6,20 +6,20 @@
     <title>Privacy policy — Tripframe</title>
     <meta
       name="description"
-      content="How Tripframe collects photographer applications. Travelers use the mobile apps, which are still being built."
+      content="How Tripframe handles photographer applications, bookings, and website analytics."
     />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <link rel="canonical" href="https://photography-invite.netlify.app/privacy/" />
+    <link rel="canonical" href="{{SITE_ORIGIN}}/privacy/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tripframe" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:title" content="Privacy policy — Tripframe" />
     <meta
       property="og:description"
-      content="How Tripframe collects photographer applications. Travelers use the mobile apps, which are still being built."
+      content="How Tripframe handles photographer applications, bookings, and website analytics."
     />
-    <meta property="og:url" content="https://photography-invite.netlify.app/privacy/" />
-    <meta property="og:image" content="https://photography-invite.netlify.app/images/og-family.webp" />
+    <meta property="og:url" content="{{SITE_ORIGIN}}/privacy/" />
+    <meta property="og:image" content="{{SITE_ORIGIN}}/images/og-family.webp" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="A photographer taking a picture of a family of four on a sunny coastal path" />
@@ -27,9 +27,9 @@
     <meta name="twitter:title" content="Privacy policy — Tripframe" />
     <meta
       name="twitter:description"
-      content="How Tripframe collects photographer applications. Travelers use the mobile apps, which are still being built."
+      content="How Tripframe handles photographer applications, bookings, and website analytics."
     />
-    <meta name="twitter:image" content="https://photography-invite.netlify.app/images/og-family.webp" />
+    <meta name="twitter:image" content="{{SITE_ORIGIN}}/images/og-family.webp" />
     <meta name="theme-color" content="#f4f1ea" />
     <script type="application/ld+json">
       {
@@ -37,36 +37,36 @@
         "@graph": [
           {
             "@type": "Organization",
-            "@id": "https://photography-invite.netlify.app/#organization",
+            "@id": "{{SITE_ORIGIN}}/#organization",
             "name": "Tripframe",
-            "url": "https://photography-invite.netlify.app/",
+            "url": "{{SITE_ORIGIN}}/",
             "email": "{{SUPPORT_EMAIL}}"
           },
           {
             "@type": "WebSite",
-            "@id": "https://photography-invite.netlify.app/#website",
+            "@id": "{{SITE_ORIGIN}}/#website",
             "name": "Tripframe",
-            "url": "https://photography-invite.netlify.app/",
-            "publisher": { "@id": "https://photography-invite.netlify.app/#organization" }
+            "url": "{{SITE_ORIGIN}}/",
+            "publisher": { "@id": "{{SITE_ORIGIN}}/#organization" }
           },
           {
             "@type": "WebPage",
-            "@id": "https://photography-invite.netlify.app/privacy/#webpage",
-            "url": "https://photography-invite.netlify.app/privacy/",
+            "@id": "{{SITE_ORIGIN}}/privacy/#webpage",
+            "url": "{{SITE_ORIGIN}}/privacy/",
             "name": "Privacy policy — Tripframe",
-            "description": "How Tripframe collects photographer applications. Travelers use the mobile apps, which are still being built.",
+            "description": "How Tripframe handles photographer applications, bookings, and website analytics.",
             "inLanguage": "en",
-            "dateModified": "2026-12-19",
-            "isPartOf": { "@id": "https://photography-invite.netlify.app/#website" },
-            "about": { "@id": "https://photography-invite.netlify.app/#organization" },
-            "breadcrumb": { "@id": "https://photography-invite.netlify.app/privacy/#breadcrumb" }
+            "dateModified": "2026-12-24",
+            "isPartOf": { "@id": "{{SITE_ORIGIN}}/#website" },
+            "about": { "@id": "{{SITE_ORIGIN}}/#organization" },
+            "breadcrumb": { "@id": "{{SITE_ORIGIN}}/privacy/#breadcrumb" }
           },
           {
             "@type": "BreadcrumbList",
-            "@id": "https://photography-invite.netlify.app/privacy/#breadcrumb",
+            "@id": "{{SITE_ORIGIN}}/privacy/#breadcrumb",
             "itemListElement": [
-              { "@type": "ListItem", "position": 1, "name": "Tripframe", "item": "https://photography-invite.netlify.app/" },
-              { "@type": "ListItem", "position": 2, "name": "Privacy policy", "item": "https://photography-invite.netlify.app/privacy/" }
+              { "@type": "ListItem", "position": 1, "name": "Tripframe", "item": "{{SITE_ORIGIN}}/" },
+              { "@type": "ListItem", "position": 2, "name": "Privacy policy", "item": "{{SITE_ORIGIN}}/privacy/" }
             ]
           }
         ]
@@ -104,32 +104,40 @@
         <span aria-current="page">Privacy policy</span>
       </nav>
       <h1>What we keep, and why.</h1>
-      <p>Last updated December 19, 2026. Tripframe is an early-access product. Bookings are made in the Tripframe app. See also our <a href="/terms/">terms</a> and <a href="/refunds/">refund policy</a>.</p>
+      <p>Last updated December 24, 2026. Bookings are made online on the <a href="{{BOOKING_URL}}" data-book>Tripframe booking site</a>. See also our <a href="/terms/">terms</a> and <a href="/refunds/">refund policy</a>.</p>
 
       <h2>What you send us</h2>
-      <p>This website does not collect traveler sign-ups. Travelers will find a photographer in the Tripframe apps for iPhone and Android. Those apps are still being built. Traveler details submitted on an earlier version of this site, if any, are kept under the same rules as other lead records.</p>
+      <p>This website does not collect traveler sign-ups; booking details are covered below. Traveler details submitted on an earlier version of this site, if any, are kept under the same rules as other lead records.</p>
       <p>If you join as a photographer, we store your name, email, WhatsApp number, location, working areas, equipment, experience, availability, photography specialties, portfolio links, and an application status that starts as pending. This form does not ask for a session rate.</p>
       <p>We also store your LINE ID if you provide it, and the ad source (UTM tags) of each application.</p>
       <p lang="he" dir="rtl">אנחנו שומרים גם את מזהה ה-LINE שלכם, אם מסרתם אותו, ואת מקור הפרסומת (תגי UTM) של כל בקשה.</p>
       <p lang="fr">Nous conservons aussi votre identifiant LINE si vous l’indiquez, ainsi que la source publicitaire (balises UTM) de chaque candidature.</p>
       <p lang="ru">Мы также сохраняем ваш LINE ID, если вы его указали, и рекламный источник (UTM-метки) каждой заявки.</p>
       <p lang="th">เรายังเก็บ LINE ID ของคุณหากคุณระบุ และแหล่งที่มาของโฆษณา (แท็ก UTM) ของแต่ละใบสมัคร</p>
-      <p>Email, WhatsApp number, equipment, experience, and availability stay in that private application record. After approval, the mobile apps receive a separate public profile: name, location, working areas, specialties, and portfolio links. Suspended and deactivated photographers are hidden from the apps. Pending and rejected applications are not published.</p>
+      <p>Email, WhatsApp number, equipment, experience, and availability stay in that private application record. After approval, the mobile apps receive a separate public profile: name, location, working areas, specialties, and portfolio links. Suspended and deactivated photographers are hidden from the apps. Pending and rejected applications are not published. When you are assigned to a booking, that customer sees your first name, photo, rating, and a link to message you on WhatsApp.</p>
+      <p>If you apply or take jobs through LINE, we also store your LINE user ID and any sample photos you upload. When you check in at a job, we store the location you share. If you give us bank details, we store them encrypted and use them only to pay you.</p>
       <p>Each new application is also sent to our team by email through Netlify Forms. We do not email you a confirmation, approval, or rejection message. This is not a mailing list.</p>
-      <p>We also keep the time the request was saved. We do not ask for a password, payment card, or precise GPS location.</p>
+      <p>We also keep the time the request was saved. We do not ask for a password or payment card.</p>
 
       <h2>If you book a session</h2>
-      <p>When you request a booking in the Tripframe app, we store your name, WhatsApp number, email (if you give one), and the booking details: service, hours, start time, meeting point, and notes. If you allow notifications, we also store your device’s push token so we can message you when the booking changes.</p>
-      <p>We use this only to deliver your booking: to confirm a photographer, send you a payment link, and notify you about the booking. We share your name, contact details, and meeting point with the photographer assigned to you. Payment is taken on a third-party payment page, and we do not store card details. We do not sell this information or use it for advertising. <strong>[TO REVIEW]</strong> Retention period for booking records: [to be confirmed].</p>
+      <p>When you request a booking, we store your name, WhatsApp number, email (if you give one), and the booking details: service, hours, start time, meeting point, and notes, and any rating or problem report you send afterwards. If you book, we store the meeting point you choose on the map. If you allow it, your device’s location is used to show where you are. If you allow notifications, we also store your device’s push token so we can message you when the booking changes.</p>
+      <p>We use this only to deliver your booking: to confirm a photographer, send you a payment link, and notify you about the booking. We share your first name, WhatsApp number, meeting point, and notes with the photographer assigned to you. Booking details are also sent to our team by email through Netlify Forms. Payment is taken on a third-party payment page, and we do not store card details. We do not sell this information or use it for advertising. We keep booking records for as long as we need them to run the service and to meet tax and accounting rules.</p>
 
       <h2>Why we store it</h2>
-      <p>We use these details to contact you about early access and to understand which cities and services people want. We do not sell your information, and we do not pass it to an advertising network.</p>
+      <p>We use these details to assess applications, offer and deliver jobs and bookings, pay photographers, and understand which cities and services people want. We do not sell your information, and we do not send your application or booking details to an analytics or advertising service.</p>
+
+      <h2>Analytics and cookies</h2>
+      <p>We use Google Analytics to see how the public pages of this site are used. Analytics cookies are off unless you press <strong>Accept</strong> in the banner. If you decline or do not answer, no analytics cookies are set, but Google still receives limited cookieless signals, such as the page address and browser type. We record page visits, taps on “Book a photographer”, and completed photographer applications. We do not send Google your name, phone number, email address, or any booking or sign-in token. Analytics does not run on the admin, payment, or payout-details pages.</p>
+      <p>Your choice is kept in this browser. To change it, clear this site’s data and the banner appears again.</p>
+
+      <h2>Chat assistant</h2>
+      <p>The chat on this website is an automated AI assistant run by Tripframe. Messages you send are processed by our hosting and AI providers so it can reply, and may be stored so we can help you and improve the answers. Please don't send card details or passwords in the chat.</p>
 
       <h2>Where it lives</h2>
       <p>Form submissions are saved in Tripframe’s Netlify Database, a private PostgreSQL database. The site does not put database credentials in the browser. A Netlify Function checks each submission before anything is stored.</p>
 
       <h2>How long we keep it</h2>
-      <p>We keep lead records until you ask us to delete them, or until we no longer need them to launch Tripframe.</p>
+      <p>We keep lead records until you ask us to delete them, or until we no longer need them to run Tripframe.</p>
 
       <h2>Your choices</h2>
       <p>Email <a href="mailto:{{SUPPORT_EMAIL}}">{{SUPPORT_EMAIL}}</a> to ask for a copy of your details or to delete them.</p>

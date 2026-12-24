@@ -1,19 +1,11 @@
-import { appsAreLive, supportEmail } from '../content/photographerOffer.ts'
+import { supportEmail } from '../content/photographerOffer.ts'
 import { useLanguage } from '../i18n/LanguageContext.tsx'
 import { serviceOptions } from '../lib/leadRules.ts'
-import { AppDownloads } from './AppDownloads.tsx'
+import { BOOKING_URL } from '../seo/site.ts'
 import { Eyebrow, Reveal } from './Reveal.tsx'
 
 export function PhotographerProgram() {
   const { t } = useLanguage()
-  const steps = [
-    ...t.program.steps,
-    {
-      title: appsAreLive ? t.program.stepLiveTitle : t.program.stepSoonTitle,
-      body: appsAreLive ? t.program.stepLiveBody : t.program.stepSoonBody,
-    },
-  ]
-
   return (
     <section id="why-join" className="scroll-mt-24 border-t border-line px-5 py-20 sm:px-8 sm:py-28">
       <Reveal className="mx-auto max-w-6xl">
@@ -62,7 +54,7 @@ export function PhotographerProgram() {
           <Eyebrow>{t.program.onboardingEyebrow}</Eyebrow>
           <h2 className="mt-4 max-w-3xl text-4xl sm:text-5xl">{t.program.onboardingTitle}</h2>
           <ol className="mt-10 grid gap-8 md:grid-cols-2">
-            {steps.map((step, index) => (
+            {t.program.steps.map((step, index) => (
               <li key={step.title} className="border-t border-ink/15 pt-5">
                 <p className="font-display text-3xl text-sea">{String(index + 1).padStart(2, '0')}</p>
                 <h3 className="mt-3 text-2xl">{step.title}</h3>
@@ -100,11 +92,11 @@ export function PhotographerProgram() {
               <p className="mt-4 text-sm text-muted">{t.program.noPhone}</p>
             </div>
             <div>
-              <h3 className="text-2xl">{t.program.appsTitle}</h3>
-              <p className="mt-3 text-sm leading-relaxed text-muted">{appsAreLive ? t.program.appsLive : t.program.appsSoon}</p>
-              <div className="mt-5">
-                <AppDownloads />
-              </div>
+              <h3 className="text-2xl">{t.leads.travelersTitle}</h3>
+              <p className="mt-3 text-sm leading-relaxed text-muted">{t.leads.travelersBody}</p>
+              <a href={BOOKING_URL} data-book className="mt-5 inline-flex min-h-12 items-center justify-center rounded-full border border-ink/15 bg-foam px-6 text-base font-medium text-ink hover:border-ink/40">
+                {t.hero.book}
+              </a>
             </div>
           </div>
         </div>

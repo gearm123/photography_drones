@@ -44,6 +44,9 @@ export function Services() {
                   />
                   <div className="flex flex-1 flex-col p-5">
                     <h3 className="text-[1.65rem]">{service.title}</h3>
+                    {key === 'drone' ? (
+                      <p className="mt-2 text-xs font-medium tracking-[0.16em] text-clay uppercase">{t.services.comingSoon}</p>
+                    ) : null}
                     <p className="mt-3 text-sm leading-relaxed text-muted">{service.body}</p>
                   </div>
                 </article>

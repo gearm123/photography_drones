@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { actionAllowed, type BookingAction } from '../lib/bookingStatus.ts'
 import { dispatchGroups, type DispatchBooking, type DispatchAdminAction } from '../lib/dispatchAdmin.ts'
+import { jobDetailsText, jobMessageKind, jobOfferText } from '../lib/dispatchMessages.ts'
 import { serviceTierNames, type ServiceId } from '../lib/pricing.ts'
 
 const REFRESH_MS = 10_000
@@ -126,6 +127,7 @@ export function DispatchAdmin() {
                     </dl>
                     <Offers booking={booking} />
                     <div className="mt-4 flex flex-wrap gap-2">
+                      <CopyJob booking={booking} />
                       {booking.status === 'searching' && booking.eligible.length > 0 ? (
                         <span className="inline-flex gap-2">
                           <select
@@ -282,6 +284,29 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-muted">{label}</dt>
       <dd className="mt-1 break-words">{children}</dd>
     </div>
+  )
+}
+
+function CopyJob({ booking }: { booking: DispatchBooking }) {
+  const [result, setResult] = useState('')
+  const kind = jobMessageKind(booking.status)
+  if (!kind) return null
+  const label = kind === 'offer' ? 'Copy job offer' : 'Copy job details'
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(kind === 'offer' ? jobOfferText(booking) : jobDetailsText(booking))
+      setResult('Copied')
+    } catch {
+      setResult('Could not copy')
+    }
+    window.setTimeout(() => setResult(''), 2000)
+  }
+
+  return (
+    <button type="button" className={buttonClass} onClick={() => void copy()}>
+      <span aria-live="polite">{result || label}</span>
+    </button>
   )
 }
 

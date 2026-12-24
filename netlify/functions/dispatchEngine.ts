@@ -247,7 +247,7 @@ export async function acceptOffer(d: Deps, offerId: string, etaMinutes: number):
   }
   await d.store.respond(offerId, 'accepted', at, etaMinutes)
   await d.store.bump(offer.photographerId, 'accepted')
-  await closeOtherOffers(d, offer.bookingId, offerId, at)
+  await closeOtherOffers(d, offer.bookingId, offer, at)
 
   const booking = (await d.store.booking(offer.bookingId))!
   const winner = (await d.store.candidates()).find((c) => c.id === offer.photographerId)
@@ -270,13 +270,17 @@ export async function declineOffer(d: Deps, offerId: string): Promise<boolean> {
   return true
 }
 
-/** Everyone else with an open offer is told it is taken. One who sat on it for over 2 minutes counts as ignoring it. */
-async function closeOtherOffers(d: Deps, bookingId: string, exceptOfferId: string | null, at: Date, tellTaken = true): Promise<void> {
+/**
+ * Everyone else with an open offer is told it is taken. One who sat on it for over 2 minutes counts as ignoring it.
+ * The winner's own other offer (left open when the admin assigns by hand) is closed without either.
+ */
+async function closeOtherOffers(d: Deps, bookingId: string, winner: Offer | null, at: Date, tellTaken = true): Promise<void> {
   const booking = await d.store.booking(bookingId)
   const candidates = await d.store.candidates()
   for (const other of await d.store.offers(bookingId)) {
-    if (other.response || other.id === exceptOfferId) continue
+    if (other.response || other.id === winner?.id) continue
     await d.store.respond(other.id, 'expired', at)
+    if (other.photographerId === winner?.photographerId) continue
     if (at.getTime() - other.sentAt.getTime() > dispatchConfig.wave2AfterMs) await d.store.bump(other.photographerId, 'ignored')
     const target = candidates.find((c) => c.id === other.photographerId)
     if (tellTaken && target && booking) await d.messenger.sendTaken(target, forPhotographer(booking))

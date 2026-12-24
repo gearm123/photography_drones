@@ -53,9 +53,22 @@ async function call(s: Settings, path: string, body: unknown, requestId?: string
   return { ok: response.ok, status: response.status, result }
 }
 
+/** A refused request. `issues` are PayPal's details[].issue codes, which hold no customer data. */
+export class PaypalError extends Error {
+  status: number
+  issues: string[]
+  constructor(message: string, status: number, issues: string[]) {
+    super(message)
+    this.status = status
+    this.issues = issues
+  }
+}
+
 function failure(what: string, status: number, result: Record<string, unknown>) {
   const name = typeof result.name === 'string' ? ` (${result.name})` : ''
-  return new Error(`PayPal ${what} returned ${status}${name}.`)
+  const details = Array.isArray(result.details) ? (result.details as { issue?: unknown }[]) : []
+  const issues = details.map((item) => String(item.issue)).filter((issue) => /^[A-Z0-9_]+$/.test(issue))
+  return new PaypalError(`PayPal ${what} returned ${status}${name}${issues.length ? ` ${issues.join(', ')}` : ''}.`, status, issues)
 }
 
 /** International dialling codes, longest first where one is a prefix of another. Used to split a number into code and national part. */
@@ -82,13 +95,38 @@ export function paypalLocale(value: unknown): string {
   return match ? `${match[1]!.toLowerCase()}-${match[2]!.toUpperCase()}` : 'en-US'
 }
 
+const DIAL_COUNTRIES: Record<string, string> = {
+  '972': 'IL', '66': 'TH', '65': 'SG', '60': 'MY', '62': 'ID', '63': 'PH', '84': 'VN', '81': 'JP', '82': 'KR', '86': 'CN', '91': 'IN', '61': 'AU', '64': 'NZ',
+  '44': 'GB', '49': 'DE', '33': 'FR', '34': 'ES', '39': 'IT', '31': 'NL', '32': 'BE', '41': 'CH', '43': 'AT', '46': 'SE', '47': 'NO', '45': 'DK', '48': 'PL',
+  '30': 'GR', '351': 'PT', '353': 'IE', '358': 'FI', '380': 'UA', '90': 'TR', '971': 'AE', '966': 'SA', '7': 'RU', '1': 'US',
+}
+
+/** The browser's language with the country of the phone's dialling code, so checkout opens where the customer's number is from. */
+export function paypalOrderLocale(browserLocale: unknown, phone?: string): string {
+  const e164 = bestEffortPhone(phone ?? '')
+  const code = e164 ? DIAL_CODES.find((item) => e164.startsWith(`+${item}`)) : undefined
+  let country = code ? DIAL_COUNTRIES[code] : undefined
+  if (!country) return paypalLocale(browserLocale)
+  const tag = typeof browserLocale === 'string' ? browserLocale.trim() : ''
+  const language = /^([a-z]{2})(?:[-_]|$)/i.exec(tag)?.[1]?.toLowerCase() ?? 'en'
+  // +1 is shared: keep a Canadian or US browser's own country.
+  if (code === '1' && /[-_]CA$/i.test(tag)) country = 'CA'
+  return `${language}-${country}`
+}
+
+const isLocaleRejection = (result: Record<string, unknown>) =>
+  Array.isArray(result.details) && (result.details as { field?: unknown; issue?: unknown; description?: unknown }[]).some((item) => /locale/i.test(`${item.field} ${item.issue} ${item.description}`))
+
 export async function createPaypalOrder(
   s: Settings,
-  booking: { reference: string; totalAmount: number; currency: string; payer?: Payer; locale?: string },
+  booking: { reference: string; totalAmount: number; currency: string; payer?: Payer; locale?: string; replaces?: string },
   returnUrl = DONE_URL,
 ): Promise<{ orderId: string; approveUrl: string }> {
   const payer = paypalPayer(booking.payer ?? {})
-  const send = (withPayer: boolean) => call(
+  let locale = paypalOrderLocale(booking.locale, booking.payer?.phone)
+  let withPayer = true
+  let fellBack = false
+  const send = () => call(
     s,
     '/v2/checkout/orders',
     {
@@ -107,7 +145,7 @@ export async function createPaypalOrder(
           experience_context: {
             brand_name: 'Tripframe',
             landing_page: 'GUEST_CHECKOUT',
-            locale: paypalLocale(booking.locale),
+            locale,
             shipping_preference: 'NO_SHIPPING',
             user_action: 'PAY_NOW',
             return_url: returnUrl,
@@ -116,13 +154,21 @@ export async function createPaypalOrder(
         },
       },
     },
-    withPayer ? `tripframe-order-${booking.reference}` : `tripframe-order-${booking.reference}-nopayer`,
+    // A replacement order needs its own request id, or PayPal answers with the refused order again.
+    `tripframe-order-${booking.reference}${booking.replaces ? `-after-${booking.replaces}` : ''}${withPayer ? '' : '-nopayer'}${fellBack ? '-enus' : ''}`,
   )
-  let { ok, status, result } = await send(true)
-  // A rejected prefill must not lose the booking: log it and try once without the payer.
-  if (!ok && payer && status >= 400 && status < 500) {
-    console.error(`${failure('create order', status, result).message} Retrying without the payer.`)
-    ;({ ok, status, result } = await send(false))
+  let { ok, status, result } = await send()
+  // A rejected locale or prefill must not lose the booking: log it and try once with en-US, and once without the payer.
+  while (!ok && status >= 400 && status < 500) {
+    if (!fellBack && locale !== 'en-US' && isLocaleRejection(result)) {
+      console.error(`${failure('create order', status, result).message} Retrying with en-US.`)
+      locale = 'en-US'
+      fellBack = true
+    } else if (withPayer && payer) {
+      console.error(`${failure('create order', status, result).message} Retrying without the payer.`)
+      withPayer = false
+    } else break
+    ;({ ok, status, result } = await send())
   }
   if (!ok) throw failure('create order', status, result)
   const links = Array.isArray(result.links) ? (result.links as { rel?: string; href?: string }[]) : []

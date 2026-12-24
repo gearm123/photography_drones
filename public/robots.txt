@@ -4,4 +4,4 @@ Disallow: /admin
 Disallow: /admin/
 Disallow: /api/
 
-Sitemap: https://photography-invite.netlify.app/sitemap.xml
+Sitemap: {{SITE_ORIGIN}}/sitemap.xml

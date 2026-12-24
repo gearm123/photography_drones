@@ -132,7 +132,7 @@ export async function createBooking(req: Request, db: QueryDatabase, origin: str
     })
     // A PayPal checkoutUrl is also the payment link the customer is sent to.
     const paymentLink = provider.name === 'paypal' ? payment.checkoutUrl : null
-    await db.sql`UPDATE bookings SET payment_id = ${payment.paymentId}, payment_link = COALESCE(${paymentLink}, payment_link), updated_at = now() WHERE id = ${Number(bookingId)}`
+    await db.sql`UPDATE bookings SET payment_id = ${payment.paymentId}, payment_link = COALESCE(${paymentLink}, payment_link), payment_locale = ${typeof body.locale === 'string' ? body.locale.slice(0, 35) : null}, updated_at = now() WHERE id = ${Number(bookingId)}`
     // No payment page will follow, so the request itself is what has to reach the admin.
     if (provider.name === 'manual') await notify(booking, origin)
     return json(200, {
@@ -409,6 +409,8 @@ export function summary(booking: Row, origin = '') {
     paymentProviderName: link ? paymentProviderName(link) : null,
     checkoutAvailable: booking.status === 'payment_pending' && (booking.payment_provider === 'mock' || booking.payment_provider === 'airwallex'),
     status: String(booking.status),
+    // Set when PayPal refused an approved order; paymentLink then leads to a new one.
+    paymentError: booking.status === 'payment_pending' && (booking.payment_error === 'declined' || booking.payment_error === 'failed') ? booking.payment_error : null,
     total: Number(booking.total_amount),
     currency: String(booking.currency),
     service: String(booking.service),

@@ -1,8 +1,11 @@
 import { supportEmail } from '../content/photographerOffer.ts'
 import type { Locale } from '../i18n/types.ts'
 
-/** Public site origin. Replace this when Tripframe has its own domain. */
-export const SITE_ORIGIN = 'https://photography-invite.netlify.app'
+/** Public site origin. The build copies it into every public page. */
+export const SITE_ORIGIN = 'https://gettripframe.com'
+
+/** Where customers book. */
+export const BOOKING_URL = 'https://book.gettripframe.com'
 
 export const SITE_NAME = 'Tripframe'
 export const SUPPORT_EMAIL = supportEmail

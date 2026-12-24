@@ -4,7 +4,7 @@ export const en = {
   meta: {
     title: 'Tripframe — Your Trip Deserves More Than Selfies',
     description:
-      'Families book a local photographer in the Tripframe apps. Hotels, sports, and commercial events use the same network. Photographers apply on this site.',
+      'Book a local photographer online on Koh Samui, Koh Phangan, or Koh Tao. Photographers join the Tripframe network on this site.',
   },
   lang: {
     groupAria: 'Language selection',
@@ -16,8 +16,9 @@ export const en = {
   },
   skip: 'Skip to content',
   banner:
-    'Photographers can apply on this site. Travelers will find a photographer in the Tripframe apps, which are still being built.',
+    'Book a photographer online. Photographers can apply on this site.',
   header: {
+    book: 'Book a photographer',
     nav: 'Primary',
     mobile: 'Mobile',
     how: 'How it works',
@@ -30,39 +31,40 @@ export const en = {
     close: 'Close',
   },
   hero: {
-    eyebrow: 'Early access · On-demand travel photography',
+    note: 'Book online on Koh Samui, Koh Phangan, and Koh Tao. Drone photography is coming soon.',
+    book: 'Book a photographer',
+    eyebrow: 'On-demand travel photography',
     title: 'Your Trip Deserves More Than Selfies.',
     subtitle:
       'A local photographer for the family you travel with. Parents, kids, and the moments that never fit in a selfie.',
     join: 'Join as a Photographer',
-    appsLive: 'Travelers find a photographer in the Tripframe apps.',
-    appsSoon:
-      'Travelers find a photographer in the Tripframe apps. The apps are still being built, so these buttons stay on this page.',
     imageAlt: 'A photographer taking a picture of a family of four on a sunny coastal path',
-  },
-  stores: {
-    iphone: 'Download for iPhone',
-    android: 'Download for Android',
-    appStore: 'App Store',
-    googlePlay: 'Google Play',
-    ariaLive: '{detail} on the {name}',
-    ariaSoon: '{detail} on the {name}. The app is still being built, so this does not open a download.',
   },
   how: {
     eyebrow: 'How it works',
     title: 'Three steps. No scavenger hunt.',
-    intro: 'Travelers use the mobile apps. Photographers apply on this website while the apps are still being built.',
+    intro: 'Travelers book online. Photographers apply on this website.',
     steps: [
-      { title: 'Get the Tripframe app.', body: 'Travelers find a photographer on iPhone or Android. The apps are still being built.' },
-      { title: 'Choose the shoot.', body: 'In the app, pick a destination. Sessions cover families and travel, hotels, sports, and commercial events, shot on a phone, a camera, or a drone.' },
-      { title: 'Meet a local photographer.', body: 'When booking opens, the introduction happens in the app, not on this website.' },
+      {
+        title: 'Request online.',
+        body: 'Choose a service, hours, and meeting point, for now or a later time. Your card is reserved, not charged.',
+      },
+      {
+        title: 'Get matched.',
+        body: 'We offer your booking to approved local photographers. Phone and camera sessions are available; drone is coming soon.',
+      },
+      {
+        title: 'Meet your photographer.',
+        body: 'Give them your 4-digit PIN when they arrive. That is when you pay.',
+      },
     ],
   },
   services: {
+    comingSoon: 'Coming soon',
     eyebrow: 'Photography services',
     title: 'A photographer for the kind of trip you are actually on.',
     intro:
-      'Travelers book a photographer for the trip they are on. Hotels, sports events, and other commercial events book the same network.',
+      'Travelers book a photographer online for the trip they are on. Hotels, sports events, and other commercial events use the same network.',
     items: {
       mobile: {
         title: 'Mobile Photography',
@@ -76,7 +78,7 @@ export const en = {
       },
       drone: {
         title: 'Drone Photography',
-        body: 'Aerial photography and scenic travel shots, subject to local regulations.',
+        body: 'Coming soon: aerial photography and scenic travel shots, subject to local regulations.',
         alt: 'Aerial view of boats along a turquoise shoreline',
       },
       hotels: {
@@ -100,7 +102,7 @@ export const en = {
     eyebrow: 'Why choose us',
     title: 'Travel photography, without the runaround.',
     intro:
-      'Travelers will request a photographer in the Tripframe apps. Local photographers apply on this website for work that fits their city.',
+      'Travelers book a photographer online. Local photographers apply on this website for work that fits their city.',
     imageAlt: 'The bow of a wooden boat on a turquoise alpine lake',
     reasons: [
       { title: 'Convenience', body: 'One request instead of hotel desks, group chats, and hopeful DMs.' },
@@ -113,11 +115,11 @@ export const en = {
     eyebrow: 'For photographers',
     title: 'Why photographers join Tripframe.',
     intro:
-      'You do not need a studio or a long client list. Beginners and experienced photographers are both welcome to join the community and get shoots. Travelers, hotels, and events request photographers in the app. You are not asked to bring your own clients.',
+      'You do not need a studio or a long client list. Beginners and experienced photographers are both welcome to join the community and get shoots. Travelers book online. You are not asked to bring your own clients.',
     reasons: [
       {
         title: 'The work comes to you',
-        body: 'Travelers, hotels, sports events, and commercial events request a photographer in the Tripframe apps. You are not chasing desks, group chats, or hopeful messages.',
+        body: 'Travelers book through Tripframe, and job offers are sent to you. You are not chasing desks, group chats, or hopeful messages.',
       },
       {
         title: 'All levels are welcome',
@@ -155,19 +157,18 @@ export const en = {
         title: 'Your public profile is prepared',
         body: 'Approval publishes your name, location, working areas, specialties, and portfolio. Contact details and vetting notes stay private.',
       },
+      {
+        title: 'Get job offers on LINE',
+        body: 'Add Tripframe on LINE with the same phone number. Job offers arrive there, and you choose which to accept.',
+      },
     ],
-    stepLiveTitle: 'Download the app',
-    stepLiveBody: 'Download Tripframe for iPhone or Android. Travelers request photographers there.',
-    stepSoonTitle: 'Get the app when it launches',
-    stepSoonBody:
-      'Travelers will request photographers in the iPhone and Android apps. The store buttons do not open a download until those apps are available.',
     faqEyebrow: 'FAQ',
     faqTitle: 'Photographer questions.',
     questions: [
       {
         question: 'Why should I join?',
         answer:
-          'Travelers, hotels, and event organizers will look for a photographer in the Tripframe apps. You do not need to be a celebrated photographer: beginners and experienced photographers are both welcome. You choose your places and specialties, and you apply once on this website.',
+          'Travelers book a photographer through Tripframe, and we send the job to approved photographers. You do not need to be a celebrated photographer: beginners and experienced photographers are both welcome. You choose your places and specialties, and you apply once on this website.',
       },
       {
         question: 'What does it cost to apply?',
@@ -181,7 +182,7 @@ export const en = {
       {
         question: 'When am I paid?',
         answer:
-          'Booking is not live yet, and session rates are not set. Submitting an application does not create a payment. You will not be paid for applying.',
+          'You are paid for completed jobs, with payouts every Monday. Submitting an application does not create a payment.',
       },
       {
         question: 'Where is the first launch?',
@@ -190,7 +191,7 @@ export const en = {
       },
       {
         question: 'Can a traveler book me on this website?',
-        answer: 'No. Travelers find and request a photographer in the iPhone and Android apps. This page is only the photographer application.',
+        answer: 'Travelers book online from this website. Tripframe offers each booking to approved photographers, so a traveler does not pick you by name.',
       },
       {
         question: 'Who do I contact?',
@@ -199,25 +200,20 @@ export const en = {
       },
     ],
     supportEyebrow: 'Support',
-    supportTitle: 'Contact us, and get the app when it launches.',
+    supportTitle: 'Contact us.',
     supportBody:
       'Email us about an application or an approval. Write from the email address on your application and include your name.',
     noPhone: 'There is no phone support line.',
     supportSubject: 'Photographer support',
-    appsTitle: 'iPhone and Android',
-    appsLive:
-      'Download Tripframe for iPhone or Android. Travelers request photographers in the app, and approved photographers use it when booking opens.',
-    appsSoon:
-      'The apps are still being built. These buttons stay on this page and do not open a store. When the apps launch, the same buttons open the App Store and Google Play.',
   },
   leads: {
-    eyebrow: 'Early access',
+    eyebrow: 'Join or book',
     title: 'Photographers apply here.',
     intro:
-      'This website registers photographers only. Beginners and experienced photographers are both welcome to apply. Travelers, hotels, and events find a photographer in the Tripframe apps for iPhone and Android. Those apps are still being built.',
+      'Photographers apply with the form. Beginners and experienced photographers are both welcome. Travelers book a photographer online.',
     travelersTitle: 'For travelers',
     travelersBody:
-      'Find a photographer in the Tripframe app. There is no traveler sign-up on this website. The iPhone and Android apps are still being built, so the buttons below do not open a store.',
+      'Book a photographer online. No sign-up on this page. Drone photography is coming soon.',
     formTitle: 'For photographers',
     formBody:
       'Only your name and WhatsApp or LINE are needed. Everything else is optional. Every application is saved as pending.',
@@ -333,8 +329,9 @@ export const en = {
     fixThese: 'Fix these, then send it again:',
   },
   footer: {
+    bookTitle: 'Book',
     blurb:
-      'Families and events find a photographer in the Tripframe apps. Photographers apply on this website. Booking is not live yet.',
+      'Travelers book a local photographer online. Photographers apply on this website.',
     explore: 'Explore',
     nav: 'Footer',
     whyJoin: 'Why join',
@@ -348,10 +345,7 @@ export const en = {
     leads: 'Leads',
     contact: 'Contact',
     supportLink: 'Photographer support',
-    getApp: 'Get the app',
-    appsLive: 'Download Tripframe for iPhone or Android.',
-    appsSoon: 'The iPhone and Android apps are still being built.',
-    legal: '© 2026 Tripframe. Early-access product. Booking is not live yet. Some photographs on this page are from Unsplash.',
+    legal: '© 2026 Tripframe. Some photographs on this page are from Unsplash.',
   },
   errors: {
     'Enter a phone number, or your LINE ID in the field below': 'Enter a phone number, or your LINE ID in the field below',

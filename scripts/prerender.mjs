@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { loadEnv } from 'vite'
 
 const distIndex = path.resolve('dist/index.html')
 const serverEntry = path.resolve('dist-server/entry-server.js')
@@ -10,7 +11,7 @@ if (!template.includes('<!--app-html-->') || !template.includes('<!--seo:start--
   throw new Error('Prerender placeholders missing from dist/index.html')
 }
 
-const { render, seoHead, htmlTag, publicPricing, supportEmail } = await import(pathToFileURL(serverEntry).href)
+const { render, seoHead, htmlTag, publicPricing, supportEmail, SITE_ORIGIN, BOOKING_URL, INDEXABLE_LOCALES, localeUrl, landingSlugs, renderLanding } = await import(pathToFileURL(serverEntry).href)
 
 function applyHead(html, kind) {
   return html
@@ -30,8 +31,11 @@ const visible = english.replaceAll('<!-- -->', '')
 if (!visible.includes('Your Trip Deserves More Than Selfies.')) {
   throw new Error('Prerendered HTML is missing the headline')
 }
-if (!visible.includes('Join Our Photographer Network') || !visible.includes('App Store') || !visible.includes('Google Play')) {
-  throw new Error('Prerendered HTML is missing the photographer form or the app downloads')
+if (!visible.includes('Join Our Photographer Network') || !visible.includes(`href="${BOOKING_URL}"`) || !visible.includes('Book a photographer')) {
+  throw new Error('Prerendered HTML is missing the photographer form or the booking button')
+}
+if (visible.includes('App Store') || visible.includes('still being built') || !visible.includes('id="photographers"')) {
+  throw new Error('Prerendered HTML mentions unreleased apps or lost the #photographers section')
 }
 if (!visible.includes('Why photographers join Tripframe.') || !visible.includes('All levels are welcome') || !visible.includes('Koh Samui')) {
   throw new Error('Prerendered HTML is missing the photographer program')
@@ -45,7 +49,7 @@ if (visible.includes('Get Early Access') || visible.includes('id="travelers"')) 
 if (!visible.includes('Language selection') || !visible.includes('>EN<') || !visible.includes('href="/he/"') || !visible.includes('href="/fr/"') || !visible.includes('href="/ru/"') || !visible.includes('href="/th/"')) {
   throw new Error('Prerendered HTML is missing the language links')
 }
-if (!visible.includes('rel="canonical" href="https://photography-invite.netlify.app/"') || !visible.includes('"@type":"FAQPage"') || !visible.includes('hreflang="x-default"')) {
+if (!visible.includes(`rel="canonical" href="${SITE_ORIGIN}/"`) || !visible.includes('"@type":"FAQPage"') || !visible.includes('hreflang="x-default"')) {
   throw new Error('Prerendered HTML is missing search metadata')
 }
 
@@ -68,35 +72,96 @@ if (!admin.includes('noindex, nofollow') || admin.includes('Your Trip Deserves M
 mkdirSync(path.resolve('dist/admin'), { recursive: true })
 writeFileSync(path.resolve('dist/admin/index.html'), admin)
 
-// Prices on the travelers page come from src/lib/pricing.ts, so they cannot drift.
+// Customer landing pages: the homepage's head (fonts, styles) with their own tags, and no app script.
+for (const slug of landingSlugs) {
+  const { head, body } = renderLanding(slug)
+  const html = template
+    .replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, () => head)
+    .replace(/<script\b(?![^>]*ld\+json)[^>]*>[\s\S]*?<\/script>\s*/g, (tag) => (tag.includes('application/ld+json') ? tag : ''))
+    .replace(/<link\s+rel="(?:preload|modulepreload)"[\s\S]*?\/?>\s*/g, '')
+    .replace('<!--app-html-->', () => body)
+    .replace('</body>', '  <script src="/live-prices.js" defer></script>\n  </body>')
+  if (!html.includes('<h1') || !html.includes('"@type":"FAQPage"') || !html.includes('rel="stylesheet"') || html.includes('type="module"')) {
+    throw new Error(`Landing page ${slug} was not built correctly`)
+  }
+  mkdirSync(path.resolve('dist', slug), { recursive: true })
+  writeFileSync(path.resolve('dist', slug, 'index.html'), html)
+}
+
+// Prices on the travelers page come from src/lib/pricing.ts, so they cannot drift. Drone is not on sale yet.
 const pricing = publicPricing('thailand')
-const priceList = '<ul id="prices">' + pricing.tiers.map((tier) => `<li data-service="${tier.id}"><strong>${tier.name}</strong> — from ฿${tier.firstHourPrice.toLocaleString('en-US')} first hour, +฿${tier.extraHourPrice.toLocaleString('en-US')} per extra hour</li>`).join('') + '</ul>'
+const priceList = '<ul id="prices">' + pricing.tiers.filter((tier) => tier.id !== 'drone').map((tier) => `<li data-service="${tier.id}"><strong>${tier.name}</strong> — from ฿${tier.firstHourPrice.toLocaleString('en-US')} first hour, +฿${tier.extraHourPrice.toLocaleString('en-US')} per extra hour</li>`).join('') + '</ul>'
 const customersPath = path.resolve('dist/customers/index.html')
 const customers = readFileSync(customersPath, 'utf8')
 if (!customers.includes('<!--prices-->')) throw new Error('Customers page is missing the price placeholder')
 writeFileSync(customersPath, customers.replace('<!--prices-->', priceList))
 
-// The static pages carry a placeholder, so the address is set in one place: src/content/photographerOffer.ts.
-for (const name of ['customers', 'terms', 'refunds', 'privacy']) {
-  const file = path.resolve(`dist/${name}/index.html`)
-  writeFileSync(file, readFileSync(file, 'utf8').replaceAll('{{SUPPORT_EMAIL}}', supportEmail))
+// The static files carry placeholders, so each address is set in one place: src/seo/site.ts and src/content/photographerOffer.ts.
+function fillFile(file) {
+  const filled = readFileSync(file, 'utf8')
+    .replaceAll('{{SITE_ORIGIN}}', SITE_ORIGIN)
+    .replaceAll('{{BOOKING_URL}}', BOOKING_URL)
+    .replaceAll('{{SUPPORT_EMAIL}}', supportEmail)
+  if (filled.includes('{{')) throw new Error(`Unfilled placeholder in ${file}`)
+  writeFileSync(file, filled)
+}
+for (const name of ['customers/index.html', 'terms/index.html', 'refunds/index.html', 'privacy/index.html', 'line/index.html', 'robots.txt']) {
+  fillFile(path.resolve('dist', name))
+}
+
+// The public pages search engines should list. Add new pages here; lastmod is the day the content last changed.
+const languages = [...INDEXABLE_LOCALES.map((code) => [code, localeUrl(code)]), ['x-default', localeUrl('en')]]
+  .map(([code, href]) => `    <xhtml:link rel="alternate" hreflang="${code}" href="${href}"/>\n`)
+  .join('')
+const sitemapPages = [
+  ...INDEXABLE_LOCALES.map((code) => ({ url: localeUrl(code), lastmod: '2026-12-24', alternates: languages })),
+  { url: `${SITE_ORIGIN}/customers/`, lastmod: '2026-12-24' },
+  ...landingSlugs.map((slug) => ({ url: `${SITE_ORIGIN}/${slug}/`, lastmod: '2026-12-24' })),
+  { url: `${SITE_ORIGIN}/privacy/`, lastmod: '2026-12-24' },
+  { url: `${SITE_ORIGIN}/terms/`, lastmod: '2026-12-24' },
+  { url: `${SITE_ORIGIN}/refunds/`, lastmod: '2026-12-24' },
+]
+writeFileSync(path.resolve('dist/sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${sitemapPages.map((page) => `  <url>\n    <loc>${page.url}</loc>\n    <lastmod>${page.lastmod}</lastmod>\n${page.alternates ?? ''}  </url>\n`).join('')}</urlset>
+`)
+
+// The Google tag goes on public pages only. /admin, /pay, /payout-details and the 404 page never get it.
+const gaId = loadEnv('production', process.cwd(), 'VITE_').VITE_GA_ID?.trim()
+if (gaId) {
+  if (!/^G-[A-Z0-9]+$/i.test(gaId)) throw new Error('VITE_GA_ID must look like G-XXXXXXXXXX')
+  const pages = ['index.html', ...INDEXABLE_LOCALES.filter((code) => code !== 'en').map((code) => `${code}/index.html`), 'customers/index.html', 'privacy/index.html', 'terms/index.html', 'refunds/index.html', 'line/index.html', ...landingSlugs.map((slug) => `${slug}/index.html`)]
+  for (const name of pages) {
+    const file = path.resolve('dist', name)
+    const banner = name === 'line/index.html' ? ' data-banner="top"' : ''
+    writeFileSync(file, readFileSync(file, 'utf8').replace('</body>', `  <script src="/analytics.js" data-ga="${gaId}"${banner} defer></script>\n  </body>`))
+  }
 }
 
 const privacy = readFileSync(path.resolve('dist/privacy/index.html'), 'utf8')
-if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !privacy.includes('rel="canonical" href="https://photography-invite.netlify.app/privacy/"')) {
+if (!privacy.includes('WebPage') || !privacy.includes('BreadcrumbList') || !privacy.includes(`rel="canonical" href="${SITE_ORIGIN}/privacy/"`)) {
   throw new Error('Privacy page is missing search metadata')
 }
-const sitemap = readFileSync(path.resolve('dist/sitemap.xml'), 'utf8')
-for (const url of [
-  'https://photography-invite.netlify.app/',
-  'https://photography-invite.netlify.app/he/',
-  'https://photography-invite.netlify.app/fr/',
-  'https://photography-invite.netlify.app/ru/',
-  'https://photography-invite.netlify.app/th/',
-  'https://photography-invite.netlify.app/privacy/',
-]) {
-  if (!sitemap.includes(`<loc>${url}</loc>`)) throw new Error(`Sitemap is missing ${url}`)
-}
-if (sitemap.includes('/admin')) throw new Error('Sitemap includes the admin page')
 
-console.log('Prerendered dist/index.html, language pages, and admin')
+// Draft notes must never reach a public page.
+for (const name of readdirSync(path.resolve('dist'), { recursive: true })) {
+  if (name.endsWith('.html') && !name.startsWith('admin') && /to review|to be confirmed/i.test(readFileSync(path.resolve('dist', name), 'utf8'))) {
+    throw new Error(`Draft note ("TO REVIEW" or "to be confirmed") left on ${name}`)
+  }
+}
+
+// Search engines and share previews must only ever see the real domain.
+for (const name of readdirSync(path.resolve('dist'), { recursive: true })) {
+  if (/\.(html|xml|txt)$/.test(name) && /photography-invite\.netlify\.app|tripframe-book\.netlify\.app/.test(readFileSync(path.resolve('dist', name), 'utf8'))) {
+    throw new Error(`Old address left on ${name}`)
+  }
+}
+
+// Every page in the sitemap must redirect from the old address.
+const redirects = readFileSync(path.resolve('netlify.toml'), 'utf8')
+for (const { url } of sitemapPages) {
+  const from = url.replace(SITE_ORIGIN, 'https://photography-invite.netlify.app')
+  if (!redirects.includes(`from = "${from}"`) || !redirects.includes(`to = "${url}"`)) throw new Error(`netlify.toml does not redirect ${from}`)
+}
+
+console.log(`Prerendered public pages, sitemap and admin${gaId ? ' with the Google tag' : ''}`)

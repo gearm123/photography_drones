@@ -17,6 +17,7 @@ import { decryptText, payoutKey } from './payoutCrypto.ts'
 import { maskPayout, type PayoutDetails } from '../../src/lib/earnings.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { launchRegions, regionByIdOrName } from '../../src/lib/regions.ts'
+import { bestEffortPhone } from '../../src/lib/leadRules.ts'
 import { paypalSettings } from './paypal.ts'
 
 type Row = Record<string, unknown>
@@ -51,6 +52,7 @@ export async function listDispatch(db: QueryDatabase, deps: Deps = configuredDep
       const record = (await deps.store.booking(text(row.id)))!
       const lat = row.lat == null ? null : Number(row.lat)
       const lng = row.lng == null ? null : Number(row.lng)
+      const digits = (bestEffortPhone(record.customerPhone) ?? record.customerPhone).replace(/\D/g, '')
       bookings.push({
         id: text(row.id),
         reference: text(row.reference),
@@ -61,6 +63,10 @@ export async function listDispatch(db: QueryDatabase, deps: Deps = configuredDep
         startAt: iso(row.start_at),
         placeName: text(row.place_name ?? row.meeting_point),
         mapUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lat != null && lng != null ? `${lat},${lng}` : text(row.place_name ?? row.meeting_point))}`,
+        region: record.regionName ?? '',
+        notes: record.notes,
+        photographerPay: record.photographerPay,
+        whatsappUrl: digits ? `https://wa.me/${digits}` : null,
         customerName: text(row.customer_name),
         customerPhone: text(row.customer_phone),
         assignedPhotographer: row.assigned_photographer_id == null ? null : { id: text(row.assigned_photographer_id), name: text(row.photographer_name) },

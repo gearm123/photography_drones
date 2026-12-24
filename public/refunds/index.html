@@ -9,7 +9,7 @@
       content="Your card is reserved when you request and charged only when your photographer arrives. Free cancellation before a photographer is assigned. No charge if no photographer comes."
     />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <link rel="canonical" href="https://photography-invite.netlify.app/refunds/" />
+    <link rel="canonical" href="{{SITE_ORIGIN}}/refunds/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tripframe" />
     <meta property="og:locale" content="en_US" />
@@ -18,8 +18,8 @@
       property="og:description"
       content="Your card is reserved when you request and charged only when your photographer arrives. Free cancellation before a photographer is assigned. No charge if no photographer comes."
     />
-    <meta property="og:url" content="https://photography-invite.netlify.app/refunds/" />
-    <meta property="og:image" content="https://photography-invite.netlify.app/images/og-family.webp" />
+    <meta property="og:url" content="{{SITE_ORIGIN}}/refunds/" />
+    <meta property="og:image" content="{{SITE_ORIGIN}}/images/og-family.webp" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="A photographer taking a picture of a family of four on a sunny coastal path" />
@@ -29,7 +29,7 @@
       name="twitter:description"
       content="Your card is reserved when you request and charged only when your photographer arrives. Free cancellation before a photographer is assigned. No charge if no photographer comes."
     />
-    <meta name="twitter:image" content="https://photography-invite.netlify.app/images/og-family.webp" />
+    <meta name="twitter:image" content="{{SITE_ORIGIN}}/images/og-family.webp" />
     <meta name="theme-color" content="#f4f1ea" />
     <script type="application/ld+json">
       {
@@ -37,36 +37,36 @@
         "@graph": [
           {
             "@type": "Organization",
-            "@id": "https://photography-invite.netlify.app/#organization",
+            "@id": "{{SITE_ORIGIN}}/#organization",
             "name": "Tripframe",
-            "url": "https://photography-invite.netlify.app/",
+            "url": "{{SITE_ORIGIN}}/",
             "email": "{{SUPPORT_EMAIL}}"
           },
           {
             "@type": "WebSite",
-            "@id": "https://photography-invite.netlify.app/#website",
+            "@id": "{{SITE_ORIGIN}}/#website",
             "name": "Tripframe",
-            "url": "https://photography-invite.netlify.app/",
-            "publisher": { "@id": "https://photography-invite.netlify.app/#organization" }
+            "url": "{{SITE_ORIGIN}}/",
+            "publisher": { "@id": "{{SITE_ORIGIN}}/#organization" }
           },
           {
             "@type": "WebPage",
-            "@id": "https://photography-invite.netlify.app/refunds/#webpage",
-            "url": "https://photography-invite.netlify.app/refunds/",
+            "@id": "{{SITE_ORIGIN}}/refunds/#webpage",
+            "url": "{{SITE_ORIGIN}}/refunds/",
             "name": "Refund policy — Tripframe",
             "description": "Your card is reserved when you request and charged only when your photographer arrives. Free cancellation before a photographer is assigned. No charge if no photographer comes.",
             "inLanguage": "en",
-            "dateModified": "2026-12-19",
-            "isPartOf": { "@id": "https://photography-invite.netlify.app/#website" },
-            "about": { "@id": "https://photography-invite.netlify.app/#organization" },
-            "breadcrumb": { "@id": "https://photography-invite.netlify.app/refunds/#breadcrumb" }
+            "dateModified": "2026-12-24",
+            "isPartOf": { "@id": "{{SITE_ORIGIN}}/#website" },
+            "about": { "@id": "{{SITE_ORIGIN}}/#organization" },
+            "breadcrumb": { "@id": "{{SITE_ORIGIN}}/refunds/#breadcrumb" }
           },
           {
             "@type": "BreadcrumbList",
-            "@id": "https://photography-invite.netlify.app/refunds/#breadcrumb",
+            "@id": "{{SITE_ORIGIN}}/refunds/#breadcrumb",
             "itemListElement": [
-              { "@type": "ListItem", "position": 1, "name": "Tripframe", "item": "https://photography-invite.netlify.app/" },
-              { "@type": "ListItem", "position": 2, "name": "Refund policy", "item": "https://photography-invite.netlify.app/refunds/" }
+              { "@type": "ListItem", "position": 1, "name": "Tripframe", "item": "{{SITE_ORIGIN}}/" },
+              { "@type": "ListItem", "position": 2, "name": "Refund policy", "item": "{{SITE_ORIGIN}}/refunds/" }
             ]
           }
         ]
@@ -104,7 +104,7 @@
         <span aria-current="page">Refund policy</span>
       </nav>
       <h1>Cancellations and refunds.</h1>
-      <p>Last updated December 19, 2026. <strong>[TO REVIEW]</strong> Confirm this policy with your legal adviser and payment provider before launch.</p>
+      <p>Last updated December 24, 2026. This policy explains when you are charged and when you get your money back.</p>
 
       <h2>When you are charged</h2>
       <p>When you request a booking, your card is <strong>reserved</strong> for the total price, but not charged. You are charged only when your photographer arrives and you give them your 4-digit PIN. If no photographer arrives, the reservation is released and you pay nothing. Your bank may show the reservation as pending for a few days.</p>
@@ -124,8 +124,11 @@
       <h2>If the photographer cancels or does not show up</h2>
       <p>If the photographer cancels or does not arrive, you are <strong>not charged</strong>. We try to find you another photographer; if we cannot, the booking ends and the reservation is released. The same applies if Tripframe cancels.</p>
 
+      <h2>If something went wrong with your session</h2>
+      <p>Email us within 48 hours of your session with your booking reference and tell us what happened. We review every report and may refund all or part of the price.</p>
+
       <h2>How refunds are paid</h2>
-      <p>If we agree to refund a charge, it goes back to the card or PayPal account you used. <strong>[TO REVIEW]</strong> Timing depends on your bank and payment provider.</p>
+      <p>If we agree to refund a charge, it goes back to the card or PayPal account you used. We send approved refunds promptly. How soon the money appears depends on your bank and payment provider.</p>
 
       <p>Questions about a charge? Email <a href="mailto:{{SUPPORT_EMAIL}}">{{SUPPORT_EMAIL}}</a> with your booking reference (for example TF-4821).</p>
     </main>

@@ -54,7 +54,7 @@ The iPhone and Android apps read approved photographers and prices from public G
 - `GET /api/photographers` â€” active profiles, newest published first. Optional `specialty` is `mobile`, `professional`, `drone`, or `hotels`. Optional `limit` is 1â€“100. Optional `region` is a case-insensitive exact match and never matches `locationMissing` photographers.
 - `GET /api/photographers/:id` â€” one active profile. Unknown, pending, rejected, suspended, and deactivated photographers return 404.
 
-- `GET /api/photographer-photo/:id?v=` — profile photo (JPG, PNG, or WebP) with a one-year immutable cache. 404 when there is no photo or the photographer is not published. Profiles include `photoUrl`, an absolute URL with `v` set to the upload version, or `null`. Admins upload (max 3 MB) or remove it in the photographer edit form; files are stored in Netlify Blobs keyed by photographer id.
+- `GET /api/photographer-photo/:id?v=` ï¿½ profile photo (JPG, PNG, or WebP) with a one-year immutable cache. 404 when there is no photo or the photographer is not published. Profiles include `photoUrl`, an absolute URL with `v` set to the upload version, or `null`. Admins upload (max 3 MB) or remove it in the photographer edit form; files are stored in Netlify Blobs keyed by photographer id.
 
 Every approved photographer with a name is listed, so `specialties` can be `[]`, `workingAreas` and `location` can be empty, and `hourlyRateCents` and `currency` can be `null`. Currencies are `ILS`, `USD`, `EUR`, `GBP`, and `THB`.
 
@@ -78,8 +78,8 @@ Fees per country (Pricing tab in `/admin`): `noShowFee` and `lateCancelFee` (emp
 - `GET /api/bookings/:id?token=` - `{ reference, status, total, currency, service, hours, mode, startAt, regionId, location: { lat, lng, placeName, notes }, etaMinutes, pin, rating, ratingComment, photographer, paymentLink, paymentProviderName, checkoutAvailable }`. `pin` is for the customer only (the token is the customer's). `photographer` is `null` until the booking is assigned, then only the assigned one: `{ firstName, photoUrl, rating, whatsappUrl }`; never other photographers. `paymentLink`/`paymentProviderName` are `null` unless the status is `payment_pending`. A wrong token returns 404.
 - Status flow (`src/lib/bookingTransitions.ts` is the one place that allows a change): `payment_pending` -> `searching` (paid) -> `assigned` -> `en_route` -> `in_progress` -> `completed`; also `completed_no_show`, `payment_issue`, `cancelled`, `no_match`, `expired`. Statuses from before dispatch (`requested`, `awaiting_payment`, `authorized`, `confirmed`) remain for old rows. Photographer assignment and ETA are not exposed in any endpoint or in `/admin` yet; set `assigned_photographer_id` and `eta_minutes` in the database for now.
 - `GET /api/bookings/:id/cancel-preview?token=` - `{ cancellable, fee, free, currency, status }`: what cancelling costs right now. `POST /api/bookings/:id/cancel?token=` cancels: `payment_pending`/`searching` void the PayPal hold (free); `assigned`/`en_route` are free inside the free window (a "now" booking: `cancelFreeWindowNowMinutes` after assignment; a scheduled one: until `cancelFreeHoursScheduled` before start), otherwise the late-cancel fee is captured and the rest released. `in_progress` or later returns 409. Returns `{ ok, status, fee, currency }`. Same CORS as the other public booking routes.
-- `POST /api/bookings/lookup` — body `{ reference, phone }`. Returns `{ bookingId, customerToken }` when the reference and the phone number (compared as digits) both match, otherwise 404. Limited to 10 requests a minute per IP. CORS is open like the other public booking routes.
-- `POST /api/bookings/:id/push-token?token=` — body `{ pushToken }` (an `ExponentPushToken[...]`). Sets the booking's push token. A wrong booking token returns 404.
+- `POST /api/bookings/lookup` ï¿½ body `{ reference, phone }`. Returns `{ bookingId, customerToken }` when the reference and the phone number (compared as digits) both match, otherwise 404. Limited to 10 requests a minute per IP. CORS is open like the other public booking routes.
+- `POST /api/bookings/:id/push-token?token=` ï¿½ body `{ pushToken }` (an `ExponentPushToken[...]`). Sets the booking's push token. A wrong booking token returns 404.
 - `/pay/:id?token=` â€” booking summary page. The redirect that serves it is in `netlify.toml`, so it needs Netlify (or `netlify dev`).
 
 Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` is `manual` (default), `mock`, or `airwallex`. A new `manual` booking, or one that is paid (`searching`), submits the `new-booking` Netlify Form. To get the email, add a notification for `new-booking` in the Netlify Forms settings.
@@ -96,11 +96,11 @@ Payments go through `netlify/functions/paymentProvider.ts`. `PAYMENT_PROVIDER` i
 - `AIRWALLEX_WEBHOOK_SECRET` â€” shown when you register the webhook
 
 PayPal (optional, alongside the manual payment link):
-- `PAYPAL_ENV` — `sandbox` (api-m.sandbox.paypal.com) or `live` (api-m.paypal.com)
+- `PAYPAL_ENV` ï¿½ `sandbox` (api-m.sandbox.paypal.com) or `live` (api-m.paypal.com)
 - `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`
-- `PAYMENT_WINDOW_HOURS` — optional, default 6. A scheduled function runs every 15 minutes and marks `payment_pending` bookings `expired` when they have been unpaid this long, or (scheduled bookings) start within 2 hours
-- `BOOKING_SITE_URL` — optional. The web booking app's origin, such as `https://book.example.com`. PayPal sends customers whose booking has `source` `web` back to `{BOOKING_SITE_URL}/booking/{id}`. Without it, or for app bookings, they land on `/pay/done`
-- `PAYPAL_WEBHOOK_ID` — shown when you register the webhook
+- `PAYMENT_WINDOW_HOURS` ï¿½ optional, default 6. A scheduled function runs every 15 minutes and marks `payment_pending` bookings `expired` when they have been unpaid this long, or (scheduled bookings) start within 2 hours
+- `BOOKING_SITE_URL` ï¿½ optional. The web booking app's origin, such as `https://book.example.com`. PayPal sends customers whose booking has `source` `web` back to `{BOOKING_SITE_URL}/booking/{id}`. Without it, or for app bookings, they land on `/pay/done`
+- `PAYPAL_WEBHOOK_ID` ï¿½ shown when you register the webhook
 
 In `/admin` > Bookings, **Photographer confirmed** on a requested booking creates a PayPal order, stores its approval link as the payment link, sets the booking to payment pending, and sends the push notification. **Send payment link** stays as the manual fallback. Register the webhook `https://photography-invite.netlify.app/api/paypal-webhook` in PayPal with the events `CHECKOUT.ORDER.APPROVED` (the server captures the order) and `PAYMENT.CAPTURE.COMPLETED` (the booking becomes paid and moves to `searching`). A payment whose amount or currency does not match the booking is not confirmed; it is flagged as **Needs review** on the booking. Refunds stay manual in PayPal. Customers land on `/pay/done` after paying.
 
@@ -124,14 +124,9 @@ Before the deploy, set these environment variables on the Netlify site:
 
 Without `ADMIN_PASSWORD`, the public form can still save applications, but `/admin` cannot sign in. Form notification emails are configured in the Netlify UI, not with an environment variable.
 
-After the site has a real domain, replace `https://photography-invite.netlify.app` in:
+The public site address (`SITE_ORIGIN`) and the booking site (`BOOKING_URL`) are set in `src/seo/site.ts`. The build copies them into the pages, structured data, `robots.txt` and `sitemap.xml`; they are `https://gettripframe.com` and `https://book.gettripframe.com`. `netlify.toml` redirects the public pages from the old `netlify.app` address; `/api`, `/admin`, `/pay`, `/payout-details`, `/line` and `/forms.html` still answer there. The list of pages in the sitemap is in `scripts/prerender.mjs`. The `/koh-samui-*/` landing pages are built from `src/landing/` (text in `pages.ts`, images and their sources in `images.ts`); see them with `npm run build && npm run preview`.
 
-- `src/seo/site.ts` (this origin is copied into each language page during the build)
-- `index.html`
-- `public/sitemap.xml`
-- `public/robots.txt`
-- `public/privacy/index.html`
-
+Optional: `VITE_GA_ID` (a GA4 ID such as `G-XXXXXXXXXX`, read at build time) adds the Google tag with a consent banner to the public pages. `/admin`, `/pay` and `/payout-details` never load it.
 
 ## PayPal authorize-then-capture
 

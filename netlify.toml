@@ -14,6 +14,92 @@
   port = 8888
   framework = "vite"
 
+# The public pages moved to gettripframe.com. Everything else (/api, /admin, /pay, /payout-details, /line,
+# /forms.html) stays reachable on the old address: PayPal, LINE and photographer links use it.
+[[redirects]]
+  from = "https://photography-invite.netlify.app/"
+  to = "https://gettripframe.com/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/he/"
+  to = "https://gettripframe.com/he/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/fr/"
+  to = "https://gettripframe.com/fr/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/ru/"
+  to = "https://gettripframe.com/ru/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/th/"
+  to = "https://gettripframe.com/th/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/customers/"
+  to = "https://gettripframe.com/customers/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/terms/"
+  to = "https://gettripframe.com/terms/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/refunds/"
+  to = "https://gettripframe.com/refunds/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/privacy/"
+  to = "https://gettripframe.com/privacy/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/koh-samui-photographer/"
+  to = "https://gettripframe.com/koh-samui-photographer/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/koh-samui-family-photographer/"
+  to = "https://gettripframe.com/koh-samui-family-photographer/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/koh-samui-couple-photoshoot/"
+  to = "https://gettripframe.com/koh-samui-couple-photoshoot/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/koh-samui-photoshoot-price/"
+  to = "https://gettripframe.com/koh-samui-photoshoot-price/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://photography-invite.netlify.app/koh-samui-photo-spots/"
+  to = "https://gettripframe.com/koh-samui-photo-spots/"
+  status = 301
+  force = true
+
 [[redirects]]
   from = "/he"
   to = "/he/"
@@ -47,6 +133,31 @@
 [[redirects]]
   from = "/customers"
   to = "/customers/"
+  status = 301
+
+[[redirects]]
+  from = "/koh-samui-photographer"
+  to = "/koh-samui-photographer/"
+  status = 301
+
+[[redirects]]
+  from = "/koh-samui-family-photographer"
+  to = "/koh-samui-family-photographer/"
+  status = 301
+
+[[redirects]]
+  from = "/koh-samui-couple-photoshoot"
+  to = "/koh-samui-couple-photoshoot/"
+  status = 301
+
+[[redirects]]
+  from = "/koh-samui-photoshoot-price"
+  to = "/koh-samui-photoshoot-price/"
+  status = 301
+
+[[redirects]]
+  from = "/koh-samui-photo-spots"
+  to = "/koh-samui-photo-spots/"
   status = 301
 
 [[redirects]]

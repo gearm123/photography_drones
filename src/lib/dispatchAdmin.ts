@@ -38,6 +38,12 @@ export type DispatchBooking = {
   startAt: string
   placeName: string
   mapUrl: string
+  /** The island. */
+  region: string
+  notes: string | null
+  /** Null for bookings made before pay was saved with them. */
+  photographerPay: number | null
+  whatsappUrl: string | null
   customerName: string
   customerPhone: string
   assignedPhotographer: { id: string; name: string } | null

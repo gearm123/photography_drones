@@ -8,7 +8,7 @@ import {
   experienceOptions,
   placeGroups,
 } from '../lib/photographerChoices.ts'
-import { AppDownloads } from './AppDownloads.tsx'
+import { BOOKING_URL } from '../seo/site.ts'
 import { Eyebrow, Reveal } from './Reveal.tsx'
 
 type Status = 'idle' | 'submitting' | 'success' | 'error'
@@ -150,6 +150,8 @@ function useLeadSubmit(endpoint: string) {
       }
       setFieldErrors({})
       setStatus('success')
+      // No details go with the event.
+      window.tripframeTrack?.('photographer_signup')
     } catch {
       setFormError('We could not reach the server. Check your connection and try again.')
       setStatus('error')
@@ -169,7 +171,7 @@ export function LeadForms() {
         <h2 className="mt-4 max-w-2xl text-4xl sm:text-5xl">{t.leads.title}</h2>
         <p className="mt-5 max-w-2xl text-muted">{t.leads.intro}</p>
         <div className="mt-12 grid items-start gap-6 lg:grid-cols-2">
-          <TravelerApps />
+          <TravelerBooking />
           <PhotographerForm />
         </div>
       </Reveal>
@@ -177,15 +179,17 @@ export function LeadForms() {
   )
 }
 
-function TravelerApps() {
+function TravelerBooking() {
   const { t } = useLanguage()
 
   return (
-    <article id="apps" className="order-2 scroll-mt-28 lg:order-none rounded-[1.8rem] bg-foam p-6 shadow-[0_24px_50px_-36px_rgba(26,24,20,0.65)] sm:p-8">
+    <article id="book" className="order-2 scroll-mt-28 lg:order-none rounded-[1.8rem] bg-foam p-6 shadow-[0_24px_50px_-36px_rgba(26,24,20,0.65)] sm:p-8">
       <h3 className="text-3xl">{t.leads.travelersTitle}</h3>
       <p className="mt-3 text-sm text-muted">{t.leads.travelersBody}</p>
       <div className="mt-8">
-        <AppDownloads />
+        <a href={BOOKING_URL} data-book className="inline-flex min-h-12 items-center justify-center rounded-full bg-ink px-6 text-base font-medium text-foam hover:bg-sea">
+          {t.hero.book}
+        </a>
       </div>
     </article>
   )

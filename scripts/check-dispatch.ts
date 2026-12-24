@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { inBookingView, inReadinessView, isTestAccount } from '../src/lib/adminViews.ts'
 import { dispatchAction, listDispatch } from '../netlify/functions/adminDispatchApi.ts'
+import { summary } from '../netlify/functions/bookingApi.ts'
 import { paypalWebhook } from '../netlify/functions/paypalWebhookApi.ts'
 import { logMessenger, sqlPayments } from '../netlify/functions/dispatchStore.ts'
+import { jobDetailsText, jobMessageKind, jobOfferText } from '../src/lib/dispatchMessages.ts'
 import { lineMessenger } from '../netlify/functions/lineBot.ts'
 import {
   acceptOffer, arriveBooking, completeBooking, customerNoShow, declineOffer, dispatchConfig, dispatchStart, enRoute, isEligible, manualAssign, photographerArrived, photographerAtLocation,
@@ -619,6 +621,68 @@ assert.equal((await simulate({ async sql() { return [{ id: '7' }] } }, w.deps)).
   formStatus = 500
   assert.deepEqual(await run(), { notices: 1, statuses: [200, 200], status: 'searching' }, 'a failed notice does not fail the booking')
 
+  // A refused authorization gives the booking a new order; late events for the old one change nothing.
+  formStatus = 200
+  const refuse = async (authorize: () => Response, createFails = false) => {
+    const row: Record<string, unknown> = { id: 1, reference: 'TF-1', status: 'payment_pending', currency: 'THB', total_amount: 3000, customer_token: 'tok', customer_name: 'Tess T', customer_phone: '+972501234567', payment_id: 'ORDER', payment_link: 'https://pay.example/ORDER', payment_locale: 'he-IL', payment_error: null, payment_pending_at: null, start_at: new Date(clock), service: 'drone', hours: 2 }
+    const writes: string[] = []
+    const created: { requestId: string | null; locale: string }[] = []
+    let alerts = 0
+    const db = {
+      async sql(strings: TemplateStringsArray, ...values: unknown[]) {
+        const query = strings.join('?')
+        if (query.includes('SELECT * FROM bookings')) return values[0] === row.payment_id ? [{ ...row }] : []
+        if (query.includes('INSERT INTO dispatch_outbox')) alerts += 1
+        else writes.push(query)
+        if (query.includes('SET payment_id')) Object.assign(row, { payment_id: values[0], payment_link: values[1], payment_error: values[2] })
+        else if (query.includes('SET payment_error')) row.payment_error = values[0]
+        return [{ id: 1 }]
+      },
+    }
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/authorize')) return authorize()
+      if (url.endsWith('/v2/checkout/orders')) {
+        created.push({ requestId: new Headers(init?.headers).get('paypal-request-id'), locale: JSON.parse(String(init?.body)).payment_source.paypal.experience_context.locale })
+        return createFails ? Response.json({}, { status: 503 }) : Response.json({ id: 'NEW', links: [{ rel: 'payer-action', href: 'https://pay.example/NEW' }] })
+      }
+      return url.endsWith('/forms.html') ? new Response('') : Response.json({ access_token: 't', verification_status: 'SUCCESS' })
+    }) as typeof fetch
+    const send = () => paypalWebhook(new Request('http://x/api/paypal-webhook', { method: 'POST', body: JSON.stringify({ event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORDER', purchase_units: [{ amount: { currency_code: 'THB', value: '3000' } }] } }) }), db as never, 'http://x')
+    const statuses = [(await send()).status, (await send()).status]
+    return { row, statuses, created, alerts, writes }
+  }
+  const logged: string[] = []
+  console.error = (message: unknown) => { logged.push(String(message)) }
+  const refused = (issue: string, status = 422) => () => Response.json({ name: 'UNPROCESSABLE_ENTITY', details: [{ issue, description: 'secret@example.com' }] }, { status })
+
+  const declined = await refuse(refused('INSTRUMENT_DECLINED'))
+  assert.deepEqual([declined.statuses, declined.row.status, declined.row.payment_id, declined.row.payment_link, declined.row.payment_error, declined.alerts], [[200, 200], 'payment_pending', 'NEW', 'https://pay.example/NEW', 'declined', 0])
+  assert.deepEqual(declined.created, [{ requestId: 'tripframe-order-TF-1-after-ORDER', locale: 'he-IL' }])
+  assert.equal(declined.writes.length, 1)
+  assert.ok(!declined.writes[0]!.includes('updated_at'), 'the payment window is not restarted')
+  assert.ok(logged.some((line) => line.includes('INSTRUMENT_DECLINED')) && !logged.join().includes('secret@'))
+
+  const other = await refuse(refused('COMPLIANCE_VIOLATION'))
+  assert.deepEqual([other.statuses, other.row.payment_id, other.row.payment_error, other.alerts], [[200, 200], 'NEW', 'failed', 1])
+
+  for (const temporary of [() => Response.json({}, { status: 500 }), refused('X', 429), () => { throw new TypeError('network') }]) {
+    const kept = await refuse(temporary)
+    assert.deepEqual([kept.statuses, kept.row.payment_id, kept.created.length, kept.alerts], [[503, 503], 'ORDER', 0, 0])
+  }
+
+  const held = await refuse(refused('ORDER_ALREADY_AUTHORIZED'))
+  assert.deepEqual([held.row.payment_id, held.created.length], ['ORDER', 0])
+  assert.ok(held.alerts > 0)
+
+  const stuck = await refuse(refused('INSTRUMENT_DECLINED'), true)
+  assert.deepEqual([stuck.statuses, stuck.row.payment_id, stuck.row.payment_error, stuck.alerts], [[503, 503], 'ORDER', 'declined', 1])
+
+  const base = { reference: 'TF-1', total_amount: 3000, currency: 'THB', service: 'drone', hours: 2, mode: 'now', start_at: new Date(clock) }
+  assert.equal(summary({ ...base, status: 'payment_pending', payment_error: 'declined' }).paymentError, 'declined')
+  assert.equal(summary({ ...base, status: 'payment_pending' }).paymentError, null)
+  assert.equal(summary({ ...base, status: 'searching', payment_error: 'declined' }).paymentError, null)
+
   globalThis.fetch = realFetch
   console.error = realError
   for (const key of ['PAYPAL_ENV', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_WEBHOOK_ID']) delete process.env[key]
@@ -632,3 +696,36 @@ const ok = { lineLinked: true, payoutComplete: true, available: true }
 assert.ok(inReadinessView('ready', ok) && !inReadinessView('ready', { ...ok, payoutComplete: false }) && inReadinessView('needs_bank', { ...ok, payoutComplete: false }))
 assert.ok(inReadinessView('not_on_line', { ...ok, lineLinked: false }) && inReadinessView('unavailable', { ...ok, available: false }) && !inReadinessView('ready', undefined))
 console.log('dispatch engine checks passed')
+
+// Assigning by hand someone who already had an open offer closes it silently; the others are still told.
+{
+  const w = world([booking()], [photographer(1), photographer(2)])
+  await dispatchStart(w.deps, '1')
+  clock += dispatchConfig.wave2AfterMs + MIN
+  assert.deepEqual(await manualAssign(w.deps, '1', '1', 20), { ok: true })
+  assert.deepEqual(w.log.taken, ['2'])
+  assert.deepEqual(w.store.people.map((p) => p.reliability.ignored), [0, 1])
+  assert.equal(w.store.offers.filter((o) => o.response === null).length, 0)
+  assert.equal(w.store.offers.find((o) => o.photographerId === '1')?.response, 'expired')
+}
+
+// The messages the admin copies by hand.
+{
+  const job = {
+    reference: 'TF-4821', status: 'searching', region: 'Koh Samui', mode: 'scheduled', startAt: '2026-12-26T02:00:00.000Z', hours: 2, service: 'camera',
+    photographerPay: 2550, currency: 'THB', customerName: 'Tess Traveler', customerPhone: '+66 81 234 5678', whatsappUrl: 'https://wa.me/66812345678',
+    placeName: '12 Beach Road, Chaweng', mapUrl: 'https://www.google.com/maps/search/?api=1&query=9.55%2C100.03', notes: 'By the pier', pin: '7391', total: 3000,
+  }
+  const offer = jobOfferText(job)
+  for (const part of ['เกาะสมุย', 'Koh Samui', '09:00', '2,550 THB', 'Camera photography']) assert.ok(offer.includes(part), `offer has ${part}`)
+  for (const secret of ['Tess', 'Traveler', '234', '3,000', '3000', 'Beach Road', 'maps', 'pier', '7391', 'TF-4821']) assert.ok(!offer.includes(secret), `offer hides ${secret}`)
+  assert.ok(offer.indexOf('เกาะสมุย') < offer.indexOf('Island:'), 'Thai comes first')
+
+  const details = jobDetailsText(job)
+  for (const part of ['TF-4821', 'Tess', job.whatsappUrl, job.placeName, job.mapUrl, 'By the pier', 'Ask the customer for their 4-digit PIN when you meet. Send it to us to start the job.']) assert.ok(details.includes(part), `details have ${part}`)
+  for (const secret of ['Traveler', '7391', '3000', '2,550']) assert.ok(!details.includes(secret), `details hide ${secret}`)
+  assert.ok(jobOfferText({ ...job, mode: 'now', photographerPay: null }).includes('As soon as possible'))
+  assert.deepEqual(['searching', 'assigned', 'en_route', 'completed', 'no_match'].map(jobMessageKind), ['offer', 'details', 'details', null, null])
+}
+
+console.log('manual assign message checks passed')
