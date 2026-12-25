@@ -47,7 +47,7 @@ After the first deploy that includes `public/forms.html`:
 
 `EMAIL_FROM` and `ADMIN_EMAIL` are no longer used.
 
-Customers are emailed through Resend (`netlify/functions/customerEmail.ts`), from `bookings@gettripframe.com`: payment authorized, photographer assigned, nobody found, photographer dropped out, and cancelled by the admin. Each goes out once per booking (`booking_emails`). Set `RESEND_API_KEY`, and `SUPPORT_EMAIL` for the reply-to. Without the key or a customer email nothing is sent, and a failed email never fails the booking. A manual payment marked as paid sends no authorization email, since that money is not held.
+Customers are emailed through Resend (`netlify/functions/customerEmail.ts`), from `bookings@gettripframe.com`: payment authorized, photographer assigned, nobody found, photographer dropped out, and cancelled by the admin. Each goes out once per booking, except assigned and dropped out, which go out once per assignment (`booking_emails`). Set `RESEND_API_KEY`, and `SUPPORT_EMAIL` for the reply-to. Without the key or a customer email nothing is sent, and a failed email never fails the booking. A manual payment marked as paid sends no authorization email, since that money is not held.
 
 ## Mobile app API
 

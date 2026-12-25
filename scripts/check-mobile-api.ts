@@ -4,6 +4,7 @@ import adminLeads from '../netlify/functions/admin-leads.ts'
 import { cancelBooking, cancelPreview, createBooking, readBooking, summary } from '../netlify/functions/bookingApi.ts'
 import { lineAdminAlert, lineAdminNewBooking } from '../netlify/functions/adminLine.ts'
 import { jobOfferText } from '../src/lib/dispatchMessages.ts'
+import { logMessenger } from '../netlify/functions/dispatchStore.ts'
 import { sendCustomerEmail } from '../netlify/functions/customerEmail.ts'
 import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
@@ -560,4 +561,37 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse) {
   await lineAdminAlert(adminDb, 'Subject', 'Detail')
   for (const name of ['LINE_CHANNEL_SECRET', 'LINE_CHANNEL_ACCESS_TOKEN', 'ADMIN_LINE_PHOTOGRAPHER_ID']) delete process.env[name]
   ;[globalThis.fetch, console.error] = saved
+}
+
+// Assigned, dropped, assigned again: one email per assignment event, and a repeated event sends nothing.
+{
+  const savedFetch = globalThis.fetch
+  const subjects: string[] = []
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    subjects.push(JSON.parse(String(init?.body)).subject)
+    return new Response('{}', { status: 200 })
+  }) as typeof fetch
+  const claims = new Set<string>()
+  const db: QueryDatabase = {
+    async sql(strings, ...values) {
+      const text = strings.join(' ')
+      if (text.includes('SELECT')) return [{ id: 8, reference: 'TF-8', customer_email: 'ada@example.com', customer_token: 'tok', start_at: '2027-01-02T03:00:00Z' }]
+      if (!text.includes('booking_emails')) return []
+      const claim = String(values[1])
+      if (claims.has(claim)) return []
+      claims.add(claim)
+      return [{ kind: claim }]
+    },
+  }
+  process.env.RESEND_API_KEY = 'key'
+  const messenger = logMessenger(db)
+  const at = (assignedAt: string) => ({ id: '8', reference: 'TF-8', assignedAt: new Date(assignedAt) }) as Parameters<typeof messenger.notifyCustomer>[0]
+  const [one, two] = [at('2027-01-01T01:00:00Z'), at('2027-01-01T02:00:00Z')]
+  for (const [booking, event] of [[one, 'assigned'], [one, 'photographer_dropped'], [two, 'assigned'], [two, 'photographer_dropped']] as const) {
+    await messenger.notifyCustomer(booking, event)
+    await messenger.notifyCustomer(booking, event)
+  }
+  assert.deepEqual(subjects.map((s) => s.replace('TF-8: your photographer ', '')), ['is confirmed', 'cancelled', 'is confirmed', 'cancelled'])
+  delete process.env.RESEND_API_KEY
+  globalThis.fetch = savedFetch
 }

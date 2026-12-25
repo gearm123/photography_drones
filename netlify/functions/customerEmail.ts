@@ -49,20 +49,22 @@ function message(kind: CustomerEmail, booking: Row, note: string): { subject: st
 }
 
 /**
- * Emails the customer through Resend, once per booking and kind. Does nothing without RESEND_API_KEY or a customer email.
+ * Emails the customer through Resend, once per booking and kind, or once per assignment when `assignedAt` is given.
+ * Does nothing without RESEND_API_KEY or a customer email.
  * Never throws: a failed email must not fail the booking.
  */
-export async function sendCustomerEmail(db: QueryDatabase, bookingId: unknown, kind: CustomerEmail, note = ''): Promise<void> {
+export async function sendCustomerEmail(db: QueryDatabase, bookingId: unknown, kind: CustomerEmail, note = '', assignedAt: Date | null = null): Promise<void> {
   const key = process.env.RESEND_API_KEY?.trim()
   if (!key) return
   const id = Number(bookingId)
+  const sentAs = assignedAt ? `${kind}:${assignedAt.getTime()}` : kind
   try {
     const found = await db.sql`SELECT * FROM bookings WHERE id = ${id}`
     const booking = Array.isArray(found) ? (found as Row[])[0] : undefined
     const to = String(booking?.customer_email ?? '').trim()
     if (!booking || !to) return
     // Claimed before sending, so two events at once cannot both send.
-    const claimed = await db.sql`INSERT INTO booking_emails (booking_id, kind) VALUES (${id}, ${kind}) ON CONFLICT DO NOTHING RETURNING kind`
+    const claimed = await db.sql`INSERT INTO booking_emails (booking_id, kind) VALUES (${id}, ${sentAs}) ON CONFLICT DO NOTHING RETURNING kind`
     if (!Array.isArray(claimed) || claimed.length === 0) return
     try {
       const { subject, lines } = message(kind, booking, note)
@@ -82,7 +84,7 @@ export async function sendCustomerEmail(db: QueryDatabase, bookingId: unknown, k
       if (!response.ok) throw new Error(`Resend returned ${response.status}.`)
     } catch (error) {
       // Not sent, so a later event may try again.
-      await db.sql`DELETE FROM booking_emails WHERE booking_id = ${id} AND kind = ${kind}`
+      await db.sql`DELETE FROM booking_emails WHERE booking_id = ${id} AND kind = ${sentAs}`
       throw error
     }
   } catch (error) {

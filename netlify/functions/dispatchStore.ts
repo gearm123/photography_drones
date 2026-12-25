@@ -222,7 +222,9 @@ export function logMessenger(db: QueryDatabase): Messenger {
     async notifyCustomer(booking, event) {
       await write('customer', `booking:${booking.id}`, `${booking.reference}: ${event}`, `Status update for ${booking.customerName}.`)
       await sendBookingPush({ id: booking.id, reference: booking.reference, push_token: booking.pushToken, customer_token: booking.customerToken, meeting_point: booking.placeName }, event)
-      if (event === 'assigned' || event === 'no_match' || event === 'photographer_dropped') await sendCustomerEmail(db, booking.id, event)
+      // A booking can be assigned and dropped more than once, so those two are sent once per assignment.
+      if (event === 'assigned' || event === 'photographer_dropped') await sendCustomerEmail(db, booking.id, event, '', booking.assignedAt)
+      if (event === 'no_match') await sendCustomerEmail(db, booking.id, event)
     },
     async alertAdmin(subject, detail) {
       console.error(`dispatch alert: ${subject}`)
