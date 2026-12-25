@@ -7,6 +7,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paymentProvider } from './paymentProvider.ts'
 import { createPaypalOrder, paypalReturnUrl, paypalSettings } from './paypal.ts'
+import { lineAdminNewBooking } from './adminLine.ts'
 import { sendCustomerEmail } from './customerEmail.ts'
 import { recordLedger } from './earnings.ts'
 import { refundBooking, settleCancellation } from './bookingPayments.ts'
@@ -132,6 +133,7 @@ export async function actOnBooking(req: Request, db: QueryDatabase, notify: Noti
     // The link-replacing action keeps the status, so it sends nothing.
     if (rule.value === 'complete') await recordLedger(db, id, 'job').catch((error) => console.error(`ledger failed: ${error instanceof Error ? error.message : 'unknown error'}`))
     if (rule.value !== 'replace_link') await sendBookingPush(booking, rule.to)
+    if (rule.value === 'mark_paid') await lineAdminNewBooking(db, id)
     // A no-match booking has already had its email.
     if (rule.to === 'cancelled' && current !== 'no_match') await sendCustomerEmail(db, id, 'cancelled', moneyNote(booking, rule.value, charged))
     return json(200, { ok: true, status: rule.to })

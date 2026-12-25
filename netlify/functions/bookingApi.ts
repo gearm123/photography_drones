@@ -11,6 +11,7 @@ import { photoUrlFor } from '../../src/lib/photographerPhoto.ts'
 import { regionById, regionFor, type Region } from '../../src/lib/regions.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { EXPO_PUSH_TOKEN, sendBookingPush } from '../../src/lib/expoPush.ts'
+import { lineAdminNewBooking } from './adminLine.ts'
 import { airwallexCheckout } from './airwallex.ts'
 import { cancelQuote, settleCancellation } from './bookingPayments.ts'
 import { sendCustomerEmail } from './customerEmail.ts'
@@ -330,6 +331,7 @@ export async function authorizeBooking(booking: Row, db: QueryDatabase, origin: 
   }
   await notify({ ...booking, status: 'searching' }, origin)
   await sendCustomerEmail(db, booking.id, 'authorized')
+  await lineAdminNewBooking(db, booking.id)
   return 'searching'
 }
 

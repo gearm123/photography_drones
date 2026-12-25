@@ -4,6 +4,7 @@ import { notify } from './bookingApi.ts'
 import { json, saveFailed } from './leadHttp.ts'
 import { dispatchStart } from './dispatch.ts'
 import { logMessenger } from './dispatchStore.ts'
+import { lineAdminNewBooking } from './adminLine.ts'
 import { sendCustomerEmail } from './customerEmail.ts'
 import { authorizePaypalOrder, createPaypalOrder, PaypalError, paypalReturnUrl, paypalSettings, verifyPaypalWebhook } from './paypal.ts'
 
@@ -73,6 +74,7 @@ export async function paypalWebhook(req: Request, db: QueryDatabase, origin: str
     if (Array.isArray(updated) && updated.length > 0) {
       await sendBookingPush(booking, 'searching')
       await sendCustomerEmail(db, booking.id, 'authorized')
+      await lineAdminNewBooking(db, booking.id)
       await dispatchStart(String(booking.id))
       // Only the admin sets payment_pending_at, on a manual booking whose notice went out when it was made.
       if (booking.payment_pending_at == null) await notify({ ...booking, status: 'searching' }, origin)

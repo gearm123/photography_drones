@@ -1,4 +1,5 @@
 // The real storage, messenger and payments behind the dispatch engine.
+import { lineAdminAlert } from './adminLine.ts'
 import { sendCustomerEmail } from './customerEmail.ts'
 import { sendBookingPush } from '../../src/lib/expoPush.ts'
 import { submitAlertForm } from '../../src/lib/netlifyForm.ts'
@@ -228,6 +229,7 @@ export function logMessenger(db: QueryDatabase): Messenger {
       await write('admin', 'admin', subject, detail)
       const sent = await submitAlertForm(subject, detail, siteOrigin())
       if (!sent.ok) console.error(`dispatch alert email failed: ${sent.error}`)
+      await lineAdminAlert(db, subject, detail)
     },
   }
 }

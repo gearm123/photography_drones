@@ -346,7 +346,7 @@ assert.equal(w.store.bookings.get('1')!.status, 'searching')
 w = world([booking()], [photographer(1, { available: false })])
 await dispatchStart(w.deps, '1')
 assert.equal(w.log.sent.length, 0)
-clock += 10 * MIN - 1
+clock += 30 * MIN - 1
 await tick(w.deps)
 assert.equal(w.store.bookings.get('1')!.status, 'searching')
 clock += 1
@@ -356,12 +356,12 @@ assert.equal(w.log.voided, 1)
 assert.deepEqual(w.log.captured, [])
 assert.ok(w.log.customer.includes('no_match'))
 
-// A re-dispatch restarts the 10 minute clock, then still ends in no_match + void.
+// A re-dispatch restarts the 30 minute clock, then still ends in no_match + void.
 w = await assigned()
 clock += 5 * MIN
 await photographerCancels(w.deps, '1', '1')
 w.store.people.splice(0, 2)
-clock += 9 * MIN
+clock += 29 * MIN
 await tick(w.deps)
 assert.equal(w.store.bookings.get('1')!.status, 'searching')
 clock += 2 * MIN

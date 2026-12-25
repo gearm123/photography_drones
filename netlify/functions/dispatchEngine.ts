@@ -11,7 +11,7 @@ export const dispatchConfig = {
   wave1Size: 5,
   wave2AfterMs: 2 * MINUTE,
   /** A "now" booking nobody accepted by then is a no_match. */
-  nowNoMatchAfterMs: 10 * MINUTE,
+  nowNoMatchAfterMs: 30 * MINUTE,
   scheduledAlertBeforeMs: 6 * HOUR,
   /** A scheduled booking nobody accepted by then is a no_match. */
   scheduledNoMatchBeforeMs: 2 * HOUR,

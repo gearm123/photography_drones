@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import adminLeads from '../netlify/functions/admin-leads.ts'
 import { cancelBooking, cancelPreview, createBooking, readBooking, summary } from '../netlify/functions/bookingApi.ts'
+import { lineAdminAlert, lineAdminNewBooking } from '../netlify/functions/adminLine.ts'
+import { jobOfferText } from '../src/lib/dispatchMessages.ts'
 import { sendCustomerEmail } from '../netlify/functions/customerEmail.ts'
 import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
@@ -523,3 +525,39 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse) {
   ;[globalThis.fetch, console.error] = saved
 }
 
+// Admin LINE: the summary and the job offer alone for a paid booking; skipped when unset or unlinked; never throwing.
+{
+  const saved = [globalThis.fetch, console.error] as const
+  console.error = () => {}
+  const pushed: { to: string; messages: { text: string }[] }[] = []
+  let fail = false
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (fail) throw new Error('down')
+    pushed.push(JSON.parse(String(init?.body)))
+    return new Response('{}', { status: 200 })
+  }) as typeof fetch
+  const booking = { id: 7, reference: 'TF-7', mode: 'now', service: 'drone', hours: 2, start_at: '2027-01-02T03:00:00Z', region: 'Koh Samui', place_name: 'Chaweng Beach', photographer_pay: 1800, currency: 'THB' }
+  let channel: string | null = 'U1'
+  const adminDb: QueryDatabase = { async sql(strings) { return strings.join(' ').includes('photographer_availability') ? [{ channel }] : [booking] } }
+  process.env.LINE_CHANNEL_SECRET = 'secret'
+  process.env.LINE_CHANNEL_ACCESS_TOKEN = 'token'
+  delete process.env.ADMIN_LINE_PHOTOGRAPHER_ID
+  await lineAdminNewBooking(adminDb, 7)
+  process.env.ADMIN_LINE_PHOTOGRAPHER_ID = '3'
+  channel = null
+  await lineAdminNewBooking(adminDb, 7)
+  assert.equal(pushed.length, 0)
+  channel = 'U1'
+  await lineAdminNewBooking(adminDb, 7)
+  assert.equal(pushed[0]!.to, 'U1')
+  assert.equal(pushed[0]!.messages.length, 2)
+  assert.match(pushed[0]!.messages[0]!.text, /^NEW BOOKING\nBook now\nReference: TF-7\nPlace: Chaweng Beach\nStart: .*10:00 \(Thailand\)\nHours: 2\n[\s\S]*Minutes left to find someone: 30\nhttps:\/\/gettripframe\.com\/admin$/)
+  assert.equal(pushed[0]!.messages[1]!.text, jobOfferText({ region: 'Koh Samui', mode: 'now', startAt: '2027-01-02T03:00:00.000Z', hours: 2, service: 'drone', photographerPay: 1800, currency: 'THB' }))
+  await lineAdminAlert(adminDb, 'Subject', 'Detail')
+  assert.equal(pushed[1]!.messages[0]!.text, 'Subject\nDetail')
+  fail = true
+  await lineAdminNewBooking(adminDb, 7)
+  await lineAdminAlert(adminDb, 'Subject', 'Detail')
+  for (const name of ['LINE_CHANNEL_SECRET', 'LINE_CHANNEL_ACCESS_TOKEN', 'ADMIN_LINE_PHOTOGRAPHER_ID']) delete process.env[name]
+  ;[globalThis.fetch, console.error] = saved
+}
