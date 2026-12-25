@@ -152,11 +152,11 @@ export const ru: Copy = {
     steps: [
       {
         title: 'Подайте заявку на этой странице',
-        body: 'Укажите имя и номер WhatsApp или LINE. Остальное необязательно.',
+        body: 'Укажите имя и номер телефона или LINE ID (в Таиланде — оба). Остальное необязательно.',
       },
       {
         title: 'Дождитесь проверки',
-        body: 'Заявка остаётся ожидающей, пока Tripframe её не проверит. Мы свяжемся с вами в WhatsApp или LINE.',
+        body: 'Заявка остаётся ожидающей, пока Tripframe её не проверит. Мы свяжемся с вами в LINE или Messenger.',
       },
       {
         title: 'Публичный профиль готов',
@@ -219,15 +219,16 @@ export const ru: Copy = {
     travelersBody:
       'Забронируйте фотографа онлайн. Регистрация на этой странице не нужна. Съёмка с дрона скоро появится.',
     formTitle: 'Фотографам',
-    formBody:
-      'Нужны только имя и WhatsApp или LINE. Всё остальное можно не заполнять. Каждая заявка сохраняется как ожидающая.',
+    formBody: 'Нужны только имя, город и номер телефона или LINE ID (в Таиланде — оба). Всё остальное можно не заполнять. Каждая заявка сохраняется как ожидающая.',
     received: 'Заявка получена.',
-    success: 'Спасибо! Мы свяжемся с вами в WhatsApp или LINE в течение 1–2 дней.',
+    success: 'Спасибо! Мы свяжемся с вами в LINE или Messenger в течение 1–2 дней.',
     name: 'Имя',
     email: 'Эл. почта',
-    phone: 'Телефон / WhatsApp',
+    phone: 'Телефон',
     phonePlaceholder: '+66 81 234 5678',
     lineId: 'LINE ID (если вы предпочитаете LINE)',
+    lineIdThai: 'LINE ID',
+    lineIdHint: 'Мы присылаем заказы в LINE. Найти ID можно в LINE: Настройки > Профиль > LINE ID.',
     location: 'Где вы работаете',
     chooseCity: 'Выберите место',
     countries: { thailand: 'Таиланд', israel: 'Израиль' },
@@ -351,6 +352,8 @@ export const ru: Copy = {
     legal: '© 2026 Tripframe. Часть фотографий на странице взята с Unsplash.',
   },
   errors: {
+    'Enter your phone number.': 'Введите номер телефона.',
+    'Enter your LINE ID so we can send you jobs.': 'Введите свой LINE ID, чтобы мы могли присылать вам заказы.',
     'Enter a phone number, or your LINE ID in the field below': 'Введите номер телефона или свой LINE ID в поле ниже',
     'Remove the link and enter text only.': 'Уберите ссылку и введите только текст.',
     'Enter your name.': 'Введите имя.',

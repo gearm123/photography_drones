@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLanguage } from '../i18n/LanguageContext.tsx'
 import { translateError } from '../i18n/translations.ts'
-import { serviceOptions, validatePhotographer, type FieldErrors } from '../lib/leadRules.ts'
+import { isThailand, serviceOptions, validatePhotographer, type FieldErrors } from '../lib/leadRules.ts'
 import {
   availabilityOptions,
   equipmentOptions,
@@ -217,6 +217,8 @@ function PhotographerForm() {
     readUtm()
   }, [])
 
+  const thai = isThailand(location)
+
   function toggleSpecialty(value: string) {
     setSpecialties((current) =>
       current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
@@ -296,7 +298,7 @@ function PhotographerForm() {
       name: t.leads.name,
       email: t.leads.email,
       phone: t.leads.phone,
-      lineId: t.leads.lineId,
+      lineId: thai ? t.leads.lineIdThai : t.leads.lineId,
       location: t.leads.location,
       specialties: t.leads.specialties,
       workingAreas: t.leads.areas,
@@ -378,7 +380,7 @@ function PhotographerForm() {
           </Field>
           <Field
             id={`${formId}-phone`}
-            label={t.leads.phone}
+            label={thai ? `${t.leads.phone} *` : t.leads.phone}
             error={show(lead.fieldErrors.phone)}
             errorClassName={errorTone}
           >
@@ -394,11 +396,12 @@ function PhotographerForm() {
               className={controlClass(Boolean(lead.fieldErrors.phone))}
               aria-invalid={Boolean(lead.fieldErrors.phone)}
               aria-describedby={lead.fieldErrors.phone ? `${formId}-phone-error` : undefined}
+              required={thai}
             />
           </Field>
           <Field
             id={`${formId}-line`}
-            label={t.leads.lineId}
+            label={thai ? `${t.leads.lineIdThai} *` : t.leads.lineId}
             error={show(lead.fieldErrors.lineId)}
             errorClassName={errorTone}
           >
@@ -411,8 +414,10 @@ function PhotographerForm() {
               onChange={(event) => setLineId(event.target.value)}
               className={controlClass(Boolean(lead.fieldErrors.lineId))}
               aria-invalid={Boolean(lead.fieldErrors.lineId)}
-              aria-describedby={lead.fieldErrors.lineId ? `${formId}-line-error` : undefined}
+              aria-describedby={[thai ? `${formId}-line-hint` : '', lead.fieldErrors.lineId ? `${formId}-line-error` : ''].filter(Boolean).join(' ') || undefined}
+              required={thai}
             />
+            {thai ? <p id={`${formId}-line-hint`} className={`mt-2 text-sm ${quiet}`}>{t.leads.lineIdHint}</p> : null}
           </Field>
           <Field id={`${formId}-location`} label={`${t.leads.location} *`} error={show(lead.fieldErrors.location)} errorClassName={errorTone}>
             <select

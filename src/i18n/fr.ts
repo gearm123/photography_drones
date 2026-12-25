@@ -153,11 +153,11 @@ export const fr: Copy = {
     steps: [
       {
         title: 'Candidater sur cette page',
-        body: 'Indiquez votre nom et votre numéro WhatsApp ou LINE. Le reste est facultatif.',
+        body: 'Indiquez votre nom et un numéro de téléphone ou un identifiant LINE (les deux en Thaïlande). Le reste est facultatif.',
       },
       {
         title: 'Attendre l’examen',
-        body: 'La candidature reste en attente jusqu’à l’examen par Tripframe. Nous vous contactons sur WhatsApp ou LINE.',
+        body: 'La candidature reste en attente jusqu’à l’examen par Tripframe. Nous vous contactons sur LINE ou Messenger.',
       },
       {
         title: 'Votre profil public est préparé',
@@ -222,15 +222,16 @@ export const fr: Copy = {
     travelersBody:
       'Réservez un photographe en ligne. Aucune inscription sur cette page. La photo par drone arrive bientôt.',
     formTitle: 'Pour les photographes',
-    formBody:
-      'Seuls votre nom et WhatsApp ou LINE sont nécessaires. Tout le reste est facultatif. Chaque candidature est enregistrée en attente.',
+    formBody: 'Seuls votre nom, votre lieu et un téléphone ou un identifiant LINE sont nécessaires (les deux en Thaïlande). Tout le reste est facultatif. Chaque candidature est enregistrée en attente.',
     received: 'Candidature reçue.',
-    success: 'Merci ! Nous vous contacterons sur WhatsApp ou LINE sous 1 à 2 jours.',
+    success: 'Merci ! Nous vous contacterons sur LINE ou Messenger sous 1 à 2 jours.',
     name: 'Nom',
     email: 'E-mail',
-    phone: 'Téléphone / WhatsApp',
+    phone: 'Téléphone',
     phonePlaceholder: '+66 81 234 5678',
     lineId: 'Identifiant LINE (si vous préférez LINE)',
+    lineIdThai: 'Identifiant LINE',
+    lineIdHint: 'Nous envoyons les offres de mission sur LINE. Trouvez-le dans LINE : Réglages > Profil > LINE ID.',
     location: 'Où vous travaillez',
     chooseCity: 'Choisir un lieu',
     countries: { thailand: 'Thaïlande', israel: 'Israël' },
@@ -356,6 +357,8 @@ export const fr: Copy = {
       '© 2026 Tripframe. Certaines photos de cette page proviennent d’Unsplash.',
   },
   errors: {
+    'Enter your phone number.': 'Indiquez votre numéro de téléphone.',
+    'Enter your LINE ID so we can send you jobs.': 'Indiquez votre identifiant LINE pour que nous puissions vous envoyer des missions.',
     'Enter a phone number, or your LINE ID in the field below': 'Saisissez un numéro de téléphone, ou votre identifiant LINE dans le champ ci-dessous',
     'Remove the link and enter text only.': 'Retirez le lien et saisissez du texte uniquement.',
     'Enter your name.': 'Indiquez votre nom.',

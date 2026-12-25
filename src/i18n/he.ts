@@ -146,11 +146,11 @@ export const he: Copy = {
     steps: [
       {
         title: 'מגישים בעמוד הזה',
-        body: 'שולחים שם ומספר וואטסאפ או LINE. כל השאר לא חובה.',
+        body: 'שולחים שם ומספר טלפון או מזהה LINE (בתאילנד את שניהם). כל השאר לא חובה.',
       },
       {
         title: 'ממתינים לבדיקה',
-        body: 'הבקשה נשארת ממתינה עד ש-Tripframe בודקת אותה. ניצור קשר בוואטסאפ או ב-LINE.',
+        body: 'הבקשה נשארת ממתינה עד ש-Tripframe בודקת אותה. ניצור קשר ב-LINE או ב-Messenger.',
       },
       {
         title: 'הפרופיל הציבורי מוכן',
@@ -211,14 +211,16 @@ export const he: Copy = {
     travelersTitle: 'למטיילים',
     travelersBody: 'הזמינו צלם אונליין. אין צורך להירשם בעמוד הזה. צילום רחפן יגיע בקרוב.',
     formTitle: 'לצלמים',
-    formBody: 'צריך רק שם ווואטסאפ או LINE. כל השאר לא חובה. כל בקשה נשמרת כממתינה.',
+    formBody: 'צריך רק שם, מיקום ומספר טלפון או מזהה LINE (בתאילנד את שניהם). כל השאר לא חובה. כל בקשה נשמרת כממתינה.',
     received: 'הבקשה התקבלה.',
-    success: 'תודה! ניצור איתכם קשר בוואטסאפ או ב-LINE תוך יום-יומיים.',
+    success: 'תודה! ניצור איתכם קשר ב-LINE או ב-Messenger תוך יום-יומיים.',
     name: 'שם',
     email: 'אימייל',
-    phone: 'טלפון / וואטסאפ',
+    phone: 'טלפון',
     phonePlaceholder: '+66 81 234 5678',
     lineId: 'מזהה LINE (אם מעדיפים LINE)',
+    lineIdThai: 'מזהה LINE',
+    lineIdHint: 'אנחנו שולחים הצעות עבודה ב-LINE. המזהה נמצא ב-LINE: הגדרות > פרופיל > LINE ID.',
     location: 'איפה אתם עובדים',
     chooseCity: 'בחרו מקום',
     countries: { thailand: 'תאילנד', israel: 'ישראל' },
@@ -342,6 +344,8 @@ export const he: Copy = {
     legal: '© 2026 Tripframe. חלק מהתמונות בעמוד מ-Unsplash.',
   },
   errors: {
+    'Enter your phone number.': 'הזינו מספר טלפון.',
+    'Enter your LINE ID so we can send you jobs.': 'הזינו מזהה LINE כדי שנוכל לשלוח לכם עבודות.',
     'Enter a phone number, or your LINE ID in the field below': 'הזינו מספר טלפון, או מזהה LINE בשדה שמתחת',
     'Remove the link and enter text only.': 'הסירו את הקישור והזינו טקסט בלבד.',
     'Enter your name.': 'הזינו את השם.',

@@ -1,4 +1,4 @@
-import { isWorkPlace } from './photographerChoices.ts'
+import { isWorkPlace, thailandPlaces } from './photographerChoices.ts'
 
 export const serviceOptions = [
   { value: 'mobile', label: 'Mobile Photography' },
@@ -102,7 +102,12 @@ function checkPlace(value: string, emptyMessage: string): { error?: string; valu
 
 const LINK = /https?:|www\.|:\/\//i
 export const PHONE_HINT = 'Enter a phone number, or your LINE ID in the field below'
+export const THAI_PHONE_HINT = 'Enter your phone number.'
+export const THAI_LINE_HINT = 'Enter your LINE ID so we can send you jobs.'
 export const NO_LINK = 'Remove the link and enter text only.'
+
+/** Public sign-ups in Thailand need both a LINE ID and a phone number. */
+export const isThailand = (location: string) => (thailandPlaces as readonly string[]).includes(collapse(location))
 
 function digitCount(value: string): number {
   return (value.match(/\p{Nd}/gu) ?? []).length
@@ -262,6 +267,7 @@ export function validatePhotographer(
     utmCampaign?: string
   },
   legacy: PhotographerLegacy = {},
+  /** True only for the public sign-up (form and API); admin edits leave it off. */
   requireLocation = false,
 ): { ok: true; value: PhotographerLead } | { ok: false; fields: FieldErrors } {
   const fields: FieldErrors = {}
@@ -282,6 +288,11 @@ export function validatePhotographer(
   const specialties = checkSpecialties(input.specialties)
   const portfolios = checkPortfolios(input.portfolios)
   const currency = rate.cents == null ? null : isCurrency(input.currency) ? input.currency : 'ILS'
+
+  if (requireLocation && isThailand(location.value)) {
+    if (!phone.error || phone.error === PHONE_HINT) phone.error = digitCount(rawPhone) < 6 ? THAI_PHONE_HINT : undefined
+    if (!lineId) fields.lineId = THAI_LINE_HINT
+  }
 
   if (name.error) fields.name = name.error
   if (phone.error) fields.phone = phone.error

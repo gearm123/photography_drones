@@ -148,11 +148,11 @@ export const th: Copy = {
     steps: [
       {
         title: 'สมัครในหน้านี้',
-        body: 'ส่งชื่อและหมายเลข WhatsApp หรือ LINE ที่เหลือไม่บังคับ',
+        body: 'ส่งชื่อ และเบอร์โทรหรือ LINE ID (ในประเทศไทยต้องส่งทั้งสองอย่าง) ที่เหลือไม่บังคับ',
       },
       {
         title: 'รอการตรวจ',
-        body: 'ใบสมัครคงสถานะรอดำเนินการจนกว่า Tripframe จะตรวจ เราจะติดต่อคุณทาง WhatsApp หรือ LINE',
+        body: 'ใบสมัครคงสถานะรอดำเนินการจนกว่า Tripframe จะตรวจ เราจะติดต่อคุณทาง LINE หรือ Messenger',
       },
       {
         title: 'โปรไฟล์สาธารณะถูกจัดเตรียม',
@@ -214,15 +214,16 @@ export const th: Copy = {
     travelersBody:
       'จองช่างภาพออนไลน์ ไม่ต้องลงทะเบียนในหน้านี้ ภาพจากโดรนเร็ว ๆ นี้',
     formTitle: 'สำหรับช่างภาพ',
-    formBody:
-      'ใช้แค่ชื่อและ WhatsApp หรือ LINE ที่เหลือไม่บังคับ ทุกใบสมัครถูกบันทึกเป็นรอดำเนินการ',
+    formBody: 'ใช้แค่ชื่อ สถานที่ และเบอร์โทรหรือ LINE ID (ในประเทศไทยต้องใส่ทั้งสองอย่าง) ที่เหลือไม่บังคับ ทุกใบสมัครถูกบันทึกเป็นรอดำเนินการ',
     received: 'ได้รับใบสมัครแล้ว',
-    success: 'ขอบคุณ! เราจะติดต่อคุณทาง WhatsApp หรือ LINE ภายใน 1–2 วัน',
+    success: 'ขอบคุณ! เราจะติดต่อคุณทาง LINE หรือ Messenger ภายใน 1–2 วัน',
     name: 'ชื่อ',
     email: 'อีเมล',
-    phone: 'โทรศัพท์ / WhatsApp',
+    phone: 'โทรศัพท์',
     phonePlaceholder: '+66 81 234 5678',
     lineId: 'LINE ID (หากสะดวกใช้ LINE)',
+    lineIdThai: 'LINE ID',
+    lineIdHint: 'เราส่งงานทาง LINE ดูได้ที่ LINE: ตั้งค่า > โปรไฟล์ > LINE ID',
     location: 'สถานที่ทำงาน',
     chooseCity: 'เลือกสถานที่',
     countries: { thailand: 'ไทย', israel: 'อิสราเอล' },
@@ -346,6 +347,8 @@ export const th: Copy = {
     legal: '© 2026 Tripframe ภาพบางส่วนในหน้านี้มาจาก Unsplash',
   },
   errors: {
+    'Enter your phone number.': 'กรอกเบอร์โทรศัพท์',
+    'Enter your LINE ID so we can send you jobs.': 'กรอก LINE ID เพื่อให้เราส่งงานให้คุณได้',
     'Enter a phone number, or your LINE ID in the field below': 'กรอกเบอร์โทรศัพท์ หรือ LINE ID ในช่องด้านล่าง',
     'Remove the link and enter text only.': 'ลบลิงก์ออกและกรอกเป็นข้อความเท่านั้น',
     'Enter your name.': 'กรอกชื่อของคุณ',

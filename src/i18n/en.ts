@@ -150,11 +150,11 @@ export const en = {
     steps: [
       {
         title: 'Apply on this page',
-        body: 'Send your name and WhatsApp or LINE number. The rest is optional.',
+        body: 'Send your name and a phone number or LINE ID (both in Thailand). The rest is optional.',
       },
       {
         title: 'Wait for review',
-        body: 'The application stays pending until Tripframe reviews it. We contact you on WhatsApp or LINE.',
+        body: 'The application stays pending until Tripframe reviews it. We contact you on LINE or Messenger.',
       },
       {
         title: 'Your public profile is prepared',
@@ -218,15 +218,16 @@ export const en = {
     travelersBody:
       'Book a photographer online. No sign-up on this page. Drone photography is coming soon.',
     formTitle: 'For photographers',
-    formBody:
-      'Only your name and WhatsApp or LINE are needed. Everything else is optional. Every application is saved as pending.',
+    formBody: 'Only your name, location, and a phone number or LINE ID are needed (both in Thailand). Everything else is optional. Every application is saved as pending.',
     received: 'Application received.',
-    success: 'Thanks! We’ll contact you on WhatsApp or LINE within 1–2 days.',
+    success: 'Thanks! We’ll contact you on LINE or Messenger within 1–2 days.',
     name: 'Name',
     email: 'Email',
-    phone: 'Phone / WhatsApp',
+    phone: 'Phone',
     phonePlaceholder: '+66 81 234 5678',
     lineId: 'LINE ID (if you prefer LINE)',
+    lineIdThai: 'LINE ID',
+    lineIdHint: 'We send job offers on LINE. Find it in LINE: Settings > Profile > LINE ID.',
     location: 'Where you work',
     chooseCity: 'Choose a place',
     countries: { thailand: 'Thailand', israel: 'Israel' },
@@ -351,6 +352,8 @@ export const en = {
     legal: '© 2026 Tripframe. Some photographs on this page are from Unsplash.',
   },
   errors: {
+    'Enter your phone number.': 'Enter your phone number.',
+    'Enter your LINE ID so we can send you jobs.': 'Enter your LINE ID so we can send you jobs.',
     'Enter a phone number, or your LINE ID in the field below': 'Enter a phone number, or your LINE ID in the field below',
     'Remove the link and enter text only.': 'Remove the link and enter text only.',
     'Enter your name.': 'Enter your name.',
