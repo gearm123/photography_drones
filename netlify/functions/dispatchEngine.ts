@@ -415,7 +415,11 @@ async function unassign(d: Deps, booking: BookingRec, penalty: keyof Reliability
   if (!booking.assignedPhotographerId || !canTransition(booking.status, 'searching')) return false
   const reset = { status: 'searching', assignedPhotographerId: null, assignedAt: null, etaMinutes: null, checkedInAt: null, checkedInLat: null, checkedInLng: null, checkInUnverified: false, pinAttempts: 0 }
   if (!(await d.store.update(booking.id, reset, [booking.status]))) return false
-  if (penalty) await d.store.bump(booking.assignedPhotographerId, penalty)
+  if (penalty) {
+    await d.store.bump(booking.assignedPhotographerId, penalty)
+    // Only when the photographer let the customer down, not when the admin re-dispatches.
+    await notifyStatus(d, booking, 'photographer_dropped')
+  }
   await d.messenger.alertAdmin(`Photographer dropped ${booking.reference}`, `${penalty ?? 'admin re-dispatch'}: looking for another photographer.`)
   await dispatchStart(d, booking.id)
   return true

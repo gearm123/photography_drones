@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import adminLeads from '../netlify/functions/admin-leads.ts'
 import { cancelBooking, cancelPreview, createBooking, readBooking, summary } from '../netlify/functions/bookingApi.ts'
+import { sendCustomerEmail } from '../netlify/functions/customerEmail.ts'
 import { cancelQuote, captureBooking, refundBooking } from '../netlify/functions/bookingPayments.ts'
 import { canTransition } from '../src/lib/bookingTransitions.ts'
 import { createPaypalOrder, paypalLocale, paypalOrderLocale, paypalPayer } from '../netlify/functions/paypal.ts'
@@ -473,3 +474,52 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse) {
   assert.equal(url.searchParams.get('bt'), 'a b/c')
   assert.equal(url.searchParams.has('token'), false)
 }
+
+// Customer emails: once per booking, skipped without a key or address, never throwing, and without the PIN.
+{
+  const saved = [globalThis.fetch, console.error] as const
+  console.error = () => {}
+  const sent: { reply_to?: string; from: string; to: string[]; text: string }[] = []
+  let fail = false
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (fail) throw new Error('down')
+    sent.push(JSON.parse(String(init?.body)))
+    return new Response('{}', { status: 200 })
+  }) as typeof fetch
+  const claims = new Set<string>()
+  const row = { id: 7, reference: 'TF-7', customer_name: 'Ada', customer_email: 'ada@example.com', customer_token: 'tok', pin: '8642', place_name: 'Chaweng Beach', mode: 'scheduled', start_at: '2027-01-02T03:00:00Z' }
+  const emailDb: QueryDatabase = {
+    async sql(strings, ...values) {
+      const text = strings.join(' ')
+      if (text.includes('SELECT')) return [row]
+      const claim = `${values[0]}:${values[1]}`
+      if (text.includes('DELETE')) return claims.delete(claim)
+      if (claims.has(claim)) return []
+      claims.add(claim)
+      return [{ kind: values[1] }]
+    },
+  }
+  delete process.env.RESEND_API_KEY
+  await sendCustomerEmail(emailDb, 7, 'assigned')
+  assert.equal(sent.length, 0)
+  process.env.RESEND_API_KEY = 'key'
+  process.env.SUPPORT_EMAIL = 'help@example.com'
+  fail = true
+  await sendCustomerEmail(emailDb, 7, 'assigned')
+  assert.equal(claims.size, 0)
+  fail = false
+  await sendCustomerEmail(emailDb, 7, 'assigned')
+  await sendCustomerEmail(emailDb, 7, 'assigned')
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]!.from, 'Tripframe <bookings@gettripframe.com>')
+  assert.equal(sent[0]!.reply_to, 'help@example.com')
+  assert.match(sent[0]!.text, /Chaweng Beach[\s\S]*10:00 \(Thailand time\)[\s\S]*\/booking\/7\?bt=tok/)
+  assert.equal(sent[0]!.text.includes('8642'), false)
+  row.customer_email = ''
+  await sendCustomerEmail(emailDb, 7, 'no_match')
+  assert.equal(sent.length, 1)
+  delete process.env.RESEND_API_KEY
+  delete process.env.SUPPORT_EMAIL
+  ;[globalThis.fetch, console.error] = saved
+}
+

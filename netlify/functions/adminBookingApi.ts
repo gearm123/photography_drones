@@ -7,6 +7,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
 import { paymentProvider } from './paymentProvider.ts'
 import { createPaypalOrder, paypalReturnUrl, paypalSettings } from './paypal.ts'
+import { sendCustomerEmail } from './customerEmail.ts'
 import { recordLedger } from './earnings.ts'
 import { refundBooking, settleCancellation } from './bookingPayments.ts'
 import { lineNotifier, resolveRefund, type Decision, type Notifier } from './refunds.ts'
@@ -115,11 +116,13 @@ export async function actOnBooking(req: Request, db: QueryDatabase, notify: Noti
         return json(502, { error: 'The payment provider refused. The booking was not changed.' })
       }
     }
+    let charged = 0
     if (booking.payment_provider === 'paypal' && (rule.value === 'cancel' || rule.value === 'cancel_fee')) {
       try {
         const pricing = await loadPricing(db, String(booking.country ?? ''))
         const fee = rule.value === 'cancel_fee' && booking.authorization_id ? Math.min(lateCancelFee(pricing, String(booking.service)), Number(booking.total_amount)) : 0
         await settleCancellation(Number(id), fee, db)
+        charged = fee
       } catch (error) {
         console.error(`booking cancel payment failed: ${error instanceof Error ? error.message : 'unknown error'}`)
         await db.sql`UPDATE bookings SET status = ${current}, updated_at = now() WHERE id = ${Number(id)}`
@@ -129,10 +132,20 @@ export async function actOnBooking(req: Request, db: QueryDatabase, notify: Noti
     // The link-replacing action keeps the status, so it sends nothing.
     if (rule.value === 'complete') await recordLedger(db, id, 'job').catch((error) => console.error(`ledger failed: ${error instanceof Error ? error.message : 'unknown error'}`))
     if (rule.value !== 'replace_link') await sendBookingPush(booking, rule.to)
+    // A no-match booking has already had its email.
+    if (rule.to === 'cancelled' && current !== 'no_match') await sendCustomerEmail(db, id, 'cancelled', moneyNote(booking, rule.value, charged))
     return json(200, { ok: true, status: rule.to })
   } catch (error) {
     return saveFailed('booking action', error)
   }
+}
+
+/** What the cancellation email says about the money. It only says "not charged" when that is certain. */
+function moneyNote(booking: Row, action: string, charged: number): string {
+  if (charged > 0) return `A late cancellation fee of ${charged} ${String(booking.currency)} was charged. The rest of the hold was released.`
+  const paidOutside = booking.payment_provider === 'manual' && booking.paid_at != null
+  const released = booking.payment_provider === 'paypal' || (action === 'cancel' && booking.status !== 'confirmed')
+  return released && !paidOutside && !Number(booking.captured_amount ?? 0) ? 'You have not been charged.' : 'Reply to this email if you have a question about your payment.'
 }
 
 /** Refunds what is left of the captured payment, or the optional whole-unit `amount`. */

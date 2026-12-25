@@ -13,6 +13,7 @@ import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { EXPO_PUSH_TOKEN, sendBookingPush } from '../../src/lib/expoPush.ts'
 import { airwallexCheckout } from './airwallex.ts'
 import { cancelQuote, settleCancellation } from './bookingPayments.ts'
+import { sendCustomerEmail } from './customerEmail.ts'
 import { updatePhotographerRating } from './earnings.ts'
 import { noNotifier, type Notifier } from './refunds.ts'
 import { json, readJson, saveFailed } from './leadHttp.ts'
@@ -328,6 +329,7 @@ export async function authorizeBooking(booking: Row, db: QueryDatabase, origin: 
     return String(rows(current)[0]?.status)
   }
   await notify({ ...booking, status: 'searching' }, origin)
+  await sendCustomerEmail(db, booking.id, 'authorized')
   return 'searching'
 }
 

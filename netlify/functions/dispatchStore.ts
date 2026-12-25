@@ -1,4 +1,5 @@
 // The real storage, messenger and payments behind the dispatch engine.
+import { sendCustomerEmail } from './customerEmail.ts'
 import { sendBookingPush } from '../../src/lib/expoPush.ts'
 import { submitAlertForm } from '../../src/lib/netlifyForm.ts'
 import { loadPricing, noShowFee } from '../../src/lib/pricing.ts'
@@ -220,6 +221,7 @@ export function logMessenger(db: QueryDatabase): Messenger {
     async notifyCustomer(booking, event) {
       await write('customer', `booking:${booking.id}`, `${booking.reference}: ${event}`, `Status update for ${booking.customerName}.`)
       await sendBookingPush({ id: booking.id, reference: booking.reference, push_token: booking.pushToken, customer_token: booking.customerToken, meeting_point: booking.placeName }, event)
+      if (event === 'assigned' || event === 'no_match' || event === 'photographer_dropped') await sendCustomerEmail(db, booking.id, event)
     },
     async alertAdmin(subject, detail) {
       console.error(`dispatch alert: ${subject}`)

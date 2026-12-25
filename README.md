@@ -45,7 +45,9 @@ After the first deploy that includes `public/forms.html`:
 2. Open **Form submission notifications** and add an email notification for that form. Use the inbox that should receive new applications.
 3. Trigger a deploy if the form does not appear yet, then use **Email this application** for any application that arrived before this was set up.
 
-`RESEND_API_KEY`, `EMAIL_FROM`, and `ADMIN_EMAIL` are no longer used.
+`EMAIL_FROM` and `ADMIN_EMAIL` are no longer used.
+
+Customers are emailed through Resend (`netlify/functions/customerEmail.ts`), from `bookings@gettripframe.com`: payment authorized, photographer assigned, nobody found, photographer dropped out, and cancelled by the admin. Each goes out once per booking (`booking_emails`). Set `RESEND_API_KEY`, and `SUPPORT_EMAIL` for the reply-to. Without the key or a customer email nothing is sent, and a failed email never fails the booking. A manual payment marked as paid sends no authorization email, since that money is not held.
 
 ## Mobile app API
 
