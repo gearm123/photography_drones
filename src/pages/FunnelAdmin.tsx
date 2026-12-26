@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { funnelDevices, funnelPeriods, type DeviceCounts, type FunnelPeriod, type FunnelReport } from '../lib/funnel.ts'
+import { funnelDevices, funnelPeriods, type DeviceCounts, type FunnelPeriod, type FunnelReport, type NotReady, type Tally } from '../lib/funnel.ts'
 import { request } from './adminRequest.ts'
 
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
@@ -7,6 +7,7 @@ const percent = (part: number, whole: number) => (whole ? `${Math.round((part / 
 export function FunnelAdmin() {
   const [period, setPeriod] = useState<FunnelPeriod>('today')
   const [source, setSource] = useState('facebook')
+  const [country, setCountry] = useState('all')
   const [report, setReport] = useState<FunnelReport | null>(null)
   const [error, setError] = useState('')
 
@@ -14,7 +15,7 @@ export function FunnelAdmin() {
     let active = true
     setReport(null)
     setError('')
-    request(`/api/admin/funnel?period=${period}&source=${encodeURIComponent(source)}`)
+    request(`/api/admin/funnel?period=${period}&source=${encodeURIComponent(source)}&country=${encodeURIComponent(country)}`)
       .then((data) => {
         if (active) setReport(data as unknown as FunnelReport)
       })
@@ -24,9 +25,10 @@ export function FunnelAdmin() {
     return () => {
       active = false
     }
-  }, [period, source])
+  }, [period, source, country])
 
   const sources = [...new Set(['facebook', source, ...(report?.sources ?? [])])].filter((value) => value !== 'all')
+  const countries = [...new Set([country, ...(report?.countries ?? [])])].filter((value) => value !== 'all')
 
   return (
     <section>
@@ -48,6 +50,17 @@ export function FunnelAdmin() {
           <select className="min-h-11 rounded-full border border-line bg-foam px-4 text-sm" value={source} onChange={(event) => setSource(event.target.value)}>
             <option value="all">All</option>
             {sources.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ml-2 flex items-center gap-2 text-sm">
+          Country
+          <select className="min-h-11 rounded-full border border-line bg-foam px-4 text-sm" value={country} onChange={(event) => setCountry(event.target.value)}>
+            <option value="all">All</option>
+            {countries.map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
@@ -76,6 +89,14 @@ function Report({ report }: { report: FunnelReport }) {
       <FunnelTable first="Step" rows={rows} total={report.visits} />
       <p className="mt-4 text-sm">Visits by app: {report.visitsByApp.map((item) => `${item.app} ${item.visits}`).join(' · ')}</p>
       <p className="mt-4 text-sm">Median time to ready: {report.readyMedianMs === null ? '—' : `${report.readyMedianMs} ms`}</p>
+      <h3 className="mt-8 text-xl">By country</h3>
+      <p className="mt-1 text-sm text-muted">All countries for this period and source.</p>
+      <SimpleTable
+        headings={['Country', 'Visits', 'Ready', '% ready']}
+        rows={report.byCountry.map((item) => [item.country, item.visits, item.ready, percent(item.ready, item.visits)])}
+      />
+      <h3 className="mt-8 text-xl">Visits without ready</h3>
+      {report.notReady.length ? <NotReadyTable groups={report.notReady} /> : <p className="mt-3 text-sm text-muted">None.</p>}
       <h3 className="mt-8 text-xl">Form errors by field</h3>
       {report.formErrors.length ? (
         <FunnelTable first="Field" rows={report.formErrors.map((item) => ({ label: item.field, visits: item.visits, byDevice: item.byDevice }))} total={report.visits} />
@@ -87,6 +108,51 @@ function Report({ report }: { report: FunnelReport }) {
         Created: {report.bookings.created} · Paid: {report.bookings.paid} · Unpaid or expired: {report.bookings.unpaid}
       </p>
     </>
+  )
+}
+
+const listed = (tally: Tally) => tally.map((item) => `${item.value} ${item.visits}`).join(' · ') || '—'
+
+function NotReadyTable({ groups }: { groups: NotReady[] }) {
+  const lines: [string, (group: NotReady) => string | number][] = [
+    ['Visits', (group) => group.visits],
+    ['Median ms at left', (group) => group.leftMedianMs ?? '—'],
+    ['Last stage', (group) => listed(group.stages)],
+    ['Hidden opens', (group) => group.hiddenOpens],
+    ['Browser versions', (group) => listed(group.browserVersions)],
+    ['Net', (group) => listed(group.nets)],
+    ['js_error', (group) => listed(group.errors)],
+  ]
+  return <SimpleTable headings={['', ...groups.map((group) => group.device)]} rows={lines.map(([label, value]) => [label, ...groups.map(value)])} />
+}
+
+/** The first cell of each row names it. */
+function SimpleTable({ headings, rows }: { headings: string[]; rows: (string | number)[][] }) {
+  return (
+    <div className="mt-4 overflow-x-auto rounded-2xl border border-line bg-foam">
+      <table className="w-full text-left text-sm">
+        <thead className="text-muted">
+          <tr>
+            {headings.map((heading) => (
+              <th key={heading} className="px-4 py-3 font-medium capitalize">
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row[0]} className="border-t border-line align-top">
+              {row.map((cell, index) => (
+                <td key={headings[index]} className="px-4 py-2">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

@@ -10,16 +10,30 @@ const send = (body: unknown) =>
 const good = { visit: 'a1b2c3d4-e5f6', event: 'ready', mode: 'now', source: 'Facebook', device: 'iphone', inApp: 'facebook', ms: 900 }
 
 assert.equal((await send(good)).status, 204)
-assert.deepEqual(inserted[0], ['a1b2c3d4-e5f6', 'ready', '', 'now', 'facebook', 'iphone', 'facebook', 900])
+assert.deepEqual(inserted[0], ['a1b2c3d4-e5f6', 'ready', '', 'now', 'facebook', 'iphone', 'facebook', 900, null, null, null, null, null])
 assert.equal((await send({ visit: 'a1b2c3d4', event: 'open' })).status, 204, 'only visit and event are required')
-assert.deepEqual(inserted[1], ['a1b2c3d4', 'open', '', null, null, null, null, null])
+assert.deepEqual(inserted[1], ['a1b2c3d4', 'open', '', null, null, null, null, null, null, null, null, null, null])
 const unknown = { visit: 'a1b2c3d4', event: 'open', mode: 'later', source: 'jane@example.com', device: 'ipad', inApp: 'line', ms: 1.5, detail: 'Jane Doe' }
 assert.equal((await send(unknown)).status, 204, 'unknown optional values do not reject the event')
-assert.deepEqual(inserted[2], ['a1b2c3d4', 'open', '', null, null, null, 'other', null])
+assert.deepEqual(inserted[2], ['a1b2c3d4', 'open', '', null, null, null, 'other', null, null, null, null, null, null])
 for (const bad of [
-  'not json', 'null', { event: 'open' }, { ...good, visit: 'x' }, { ...good, event: 'paid' }, { ...good, email: 'jane@example.com' },
+  'not json', 'null', { event: 'open' }, { ...good, visit: 'x' }, { ...good, event: 'paid' }, { ...good, email: 'jane@example.com' }, { ...good, country: 'TH' },
 ]) assert.equal((await send(bad)).status, 400, JSON.stringify(bad))
 assert.equal(inserted.length, 3)
+
+// ---- Country and the fields about leaving early ----
+const stored = async (body: object, country?: string) => {
+  const req = new Request('http://x/api/booking-event', { method: 'POST', body: JSON.stringify({ visit: 'a1b2c3d4', ...body }) })
+  assert.equal((await recordBookingEvent(req, () => db, country)).status, 204)
+  const values = inserted.at(-1) ?? []
+  return { event: values[1], detail: values[2], rest: values.slice(8) }
+}
+assert.deepEqual(await stored({ event: 'left', hidden: false, browserVersion: 131, net: '3g', stage: 'app_start' }, 'TH'), { event: 'left', detail: '', rest: ['TH', false, 131, '3g', 'app_start'] })
+assert.deepEqual((await stored({ event: 'app_start', hidden: 'yes', browserVersion: '131', net: '5g', stage: 'Jane' }, 'Thailand')).rest, [null, null, null, null, null])
+assert.equal((await stored({ event: 'js_error', detail: 'chunk_load' })).detail, 'chunk_load')
+assert.equal((await stored({ event: 'js_error', detail: 'TypeError: x is undefined' })).detail, '', 'error text is never stored')
+assert.equal((await stored({ event: 'js_error', detail: 'phone' })).detail, '')
+assert.equal((await stored({ event: 'form_error', detail: 'syntax' })).detail, '')
 
 // ---- Periods are Thailand days ----
 const now = Date.parse('2026-12-26T18:00:00Z') // 01:00 on the 27th in Thailand
@@ -47,6 +61,26 @@ assert.deepEqual(facebook.visitsByApp.map((item) => [item.app, item.visits]), [[
 assert.deepEqual(facebook.formErrors.map((item) => [item.field, item.visits]), [['phone', 1], ['email', 1]])
 assert.deepEqual(facebook.sources, ['facebook', 'google'])
 assert.equal(summarizeFunnel(rows, 'all').visits, 3)
+
+const early = [
+  { visit: 'd', event: 'open', detail: '', device: 'android', source: 'facebook', country: 'TH', hidden: true, browser_version: 120, net: '3g' },
+  { visit: 'd', event: 'app_start', detail: '', country: 'TH', browser_version: 120 },
+  { visit: 'd', event: 'js_error', detail: 'chunk_load', country: 'TH' },
+  { visit: 'd', event: 'left', detail: '', ms: 4000, stage: 'app_start', country: 'TH' },
+  { visit: 'e', event: 'open', detail: '', device: 'android', source: 'facebook', hidden: false, ms: 10 },
+  { visit: 'e', event: 'left', detail: '', ms: 2000 },
+]
+const th = summarizeFunnel([...rows, ...early], 'facebook', 'TH')
+assert.equal(th.visits, 1)
+assert.deepEqual(th.countries, ['TH', 'unknown'])
+assert.deepEqual(th.byCountry, [{ country: 'unknown', visits: 3, ready: 2 }, { country: 'TH', visits: 1, ready: 0 }])
+assert.deepEqual(summarizeFunnel([...rows, ...early], 'facebook').notReady, [{
+  device: 'android', visits: 2, leftMedianMs: 3000, hiddenOpens: 1,
+  stages: [{ value: 'app_start', visits: 1 }, { value: 'open', visits: 1 }],
+  browserVersions: [{ value: '120', visits: 1 }],
+  nets: [{ value: '3g', visits: 1 }],
+  errors: [{ value: 'chunk_load', visits: 1 }],
+}])
 
 const reportDb: QueryDatabase = { async sql(strings) { return strings.join('?').includes('FROM bookings') ? [{ created: '5', paid: '2' }] : rows } }
 const report = await (await funnelReport(new Request('http://x/api/admin/funnel'), reportDb)).json() as { visits: number; bookings: unknown }

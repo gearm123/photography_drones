@@ -1,4 +1,4 @@
-export const funnelEvents = ['open', 'ready', 'interact', 'form_open', 'form_start', 'form_error', 'submit', 'submit_failed', 'paypal_redirect'] as const
+export const funnelEvents = ['open', 'app_start', 'ready', 'interact', 'form_open', 'form_start', 'form_error', 'submit', 'submit_failed', 'paypal_redirect', 'js_error', 'left'] as const
 export const funnelDevices = ['iphone', 'android', 'desktop', 'unknown'] as const
 export const funnelPeriods = [
   { value: 'today', label: 'Today' },
@@ -10,6 +10,20 @@ export type FunnelPeriod = (typeof funnelPeriods)[number]['value']
 export type FunnelDevice = (typeof funnelDevices)[number]
 export type DeviceCounts = Record<FunnelDevice, number>
 
+export type Tally = { value: string; visits: number }[]
+
+/** Visits of one device that never reached "ready". */
+export type NotReady = {
+  device: FunnelDevice
+  visits: number
+  leftMedianMs: number | null
+  hiddenOpens: number
+  stages: Tally
+  browserVersions: Tally
+  nets: Tally
+  errors: Tally
+}
+
 export type FunnelReport = {
   visits: number
   visitsByDevice: DeviceCounts
@@ -18,5 +32,8 @@ export type FunnelReport = {
   readyMedianMs: number | null
   formErrors: { field: string; visits: number; byDevice: DeviceCounts }[]
   sources: string[]
+  countries: string[]
+  byCountry: { country: string; visits: number; ready: number }[]
+  notReady: NotReady[]
   bookings: { created: number; paid: number; unpaid: number }
 }
