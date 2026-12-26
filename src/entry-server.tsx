@@ -6,7 +6,7 @@ import { supportEmail } from './content/photographerOffer.ts'
 import { landingHead } from './landing/head.ts'
 import { LandingPage } from './landing/LandingPage.tsx'
 import { landingPages } from './landing/pages.ts'
-import { publicPricing } from './lib/pricing.ts'
+import { publicPricing, setBuildPricing } from './lib/pricing.ts'
 import { LanguageProvider } from './i18n/LanguageContext.tsx'
 import type { Locale } from './i18n/types.ts'
 import { seoHead } from './seo/documentHead.ts'
@@ -37,4 +37,4 @@ export function renderLanding(slug: string) {
   }
 }
 
-export { BOOKING_URL, INDEXABLE_LOCALES, SITE_ORIGIN, htmlTag, localeUrl, publicPricing, seoHead, supportEmail, delivery, photoAnswer, photoQuestion }
+export { BOOKING_URL, INDEXABLE_LOCALES, SITE_ORIGIN, htmlTag, localeUrl, publicPricing, setBuildPricing, seoHead, supportEmail, delivery, photoAnswer, photoQuestion }

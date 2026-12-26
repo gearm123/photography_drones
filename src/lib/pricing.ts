@@ -48,7 +48,7 @@ export function lateCancelFee(config: PricingConfig, service: string): number {
   return config.lateCancelFee ?? config.tiers.find((tier) => tier.id === service)?.firstHourPrice ?? 0
 }
 
-/** Used when the database has no active row, and while prerendering. Matches the live Thailand row. */
+/** Used when the database has no active row, or the build cannot read the live prices. */
 export const defaultPricing: PricingConfig = {
   country: 'Thailand',
   currency: 'THB',
@@ -85,9 +85,16 @@ export function toPublicPricing(config: PricingConfig) {
   }
 }
 
-/** The hardcoded defaults as public prices. The live prices come from loadPricing(). */
+let buildPricing: ReturnType<typeof toPublicPricing> | null = null
+
+/** For the prerender only: the live prices it read from the pricing API. */
+export function setBuildPricing(pricing: ReturnType<typeof toPublicPricing> | null): void {
+  buildPricing = pricing
+}
+
+/** The prices written into prerendered pages: the live ones when the build read them, else the hardcoded defaults. */
 export function publicPricing(_country: string) {
-  return toPublicPricing(defaultPricing)
+  return buildPricing ?? toPublicPricing(defaultPricing)
 }
 
 /** The one place a booking total is computed: first hour plus each extra hour. */

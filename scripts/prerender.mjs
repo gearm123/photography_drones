@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadEnv } from 'vite'
+import { fetchLivePricing, priceCacheWaitMs } from './livePricing.mjs'
 
 const distIndex = path.resolve('dist/index.html')
 const serverEntry = path.resolve('dist-server/entry-server.js')
@@ -11,7 +12,13 @@ if (!template.includes('<!--app-html-->') || !template.includes('<!--seo:start--
   throw new Error('Prerender placeholders missing from dist/index.html')
 }
 
-const { render, seoHead, htmlTag, publicPricing, supportEmail, SITE_ORIGIN, BOOKING_URL, INDEXABLE_LOCALES, localeUrl, landingSlugs, renderLanding, delivery, photoAnswer, photoQuestion } = await import(pathToFileURL(serverEntry).href)
+const { render, seoHead, htmlTag, publicPricing, setBuildPricing, supportEmail, SITE_ORIGIN, BOOKING_URL, INDEXABLE_LOCALES, localeUrl, landingSlugs, renderLanding, delivery, photoAnswer, photoQuestion } = await import(pathToFileURL(serverEntry).href)
+
+// The admin is the one source of prices. This must run before any page is rendered.
+await new Promise((resolve) => setTimeout(resolve, priceCacheWaitMs(process.env)))
+const livePricing = await fetchLivePricing(`${SITE_ORIGIN}/api/pricing?country=Thailand`)
+setBuildPricing(livePricing)
+console.log(`Prices in the pages: ${livePricing ? 'live' : 'built-in defaults'}`)
 
 function applyHead(html, kind) {
   return html
@@ -88,7 +95,7 @@ for (const slug of landingSlugs) {
   writeFileSync(path.resolve('dist', slug, 'index.html'), html)
 }
 
-// Prices on the travelers page come from src/lib/pricing.ts, so they cannot drift. Drone is not on sale yet.
+// Prices on the travelers page are the same ones the landing pages get. Drone is not on sale yet.
 const pricing = publicPricing('thailand')
 const priceList = '<ul id="prices">' + pricing.tiers.filter((tier) => tier.id !== 'drone').map((tier) => `<li data-service="${tier.id}"><strong>${tier.name}</strong> — from ฿${tier.firstHourPrice.toLocaleString('en-US')} first hour, +฿${tier.extraHourPrice.toLocaleString('en-US')} per extra hour</li>`).join('') + '</ul>'
 const customersPath = path.resolve('dist/customers/index.html')

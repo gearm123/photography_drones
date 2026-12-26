@@ -2,6 +2,7 @@ import type { Config } from '@netlify/functions'
 import { clearPricingCache, validatePricing, type PricingConfig } from '../../src/lib/pricing.ts'
 import { sessionIsValid } from './adminSession.ts'
 import { database, json, readJson, saveFailed } from './leadHttp.ts'
+import { triggerPriceBuild } from './priceBuildHook.ts'
 
 type Row = Record<string, unknown>
 
@@ -24,17 +25,22 @@ function toConfig(row: Row): PricingConfig | null {
 
 export default async function handler(req: Request): Promise<Response> {
   if (!sessionIsValid(req)) return json(401, { error: 'Sign in required.' })
+  if (req.method !== 'GET') return savePricing(req, database())
   const db = database()
   try {
-    if (req.method === 'GET') {
-      const found = await db.sql<Row>`
-        SELECT country, currency, default_hours, min_hours, max_hours, tiers, active, no_show_fee, late_cancel_fee, cancel_free_window_now_minutes, cancel_free_hours_scheduled
-        FROM pricing_configs ORDER BY lower(country)
-      `
-      const pricing = (Array.isArray(found) ? found : []).flatMap((row) => toConfig(row) ?? [])
-      return json(200, { pricing })
-    }
+    const found = await db.sql<Row>`
+      SELECT country, currency, default_hours, min_hours, max_hours, tiers, active, no_show_fee, late_cancel_fee, cancel_free_window_now_minutes, cancel_free_hours_scheduled
+      FROM pricing_configs ORDER BY lower(country)
+    `
+    const pricing = (Array.isArray(found) ? found : []).flatMap((row) => toConfig(row) ?? [])
+    return json(200, { pricing })
+  } catch (error) {
+    return saveFailed('pricing', error)
+  }
+}
 
+export async function savePricing(req: Request, db: ReturnType<typeof database>): Promise<Response> {
+  try {
     const parsed = await readJson(req, 'PUT')
     if (!parsed.ok) return parsed.response
     const checked = validatePricing(parsed.body)
@@ -59,6 +65,7 @@ export default async function handler(req: Request): Promise<Response> {
       RETURNING country, currency, default_hours, min_hours, max_hours, tiers, active, no_show_fee, late_cancel_fee, cancel_free_window_now_minutes, cancel_free_hours_scheduled
     `
     clearPricingCache()
+    await triggerPriceBuild()
     const row = Array.isArray(saved) ? saved[0] : undefined
     return json(200, { pricing: row ? toConfig(row) : c })
   } catch (error) {
