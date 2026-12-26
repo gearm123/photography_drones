@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { savePricing } from '../netlify/functions/admin-pricing.ts'
+import { moneyBackOpen } from '../netlify/functions/moneyBack.ts'
 import { defaultPricing, publicPricing, setBuildPricing, toPublicPricing } from '../src/lib/pricing.ts'
 import { fetchLivePricing, priceCacheWaitMs } from './livePricing.mjs'
 
@@ -43,5 +44,12 @@ try {
   globalThis.fetch = realFetch
   delete process.env.PRICE_BUILD_HOOK_URL
 }
+
+// ---- The money-back flag: open for the first 20 completed bookings ----
+const completed = (n: number) => ({ async sql() { return [{ n: String(n) }] } })
+assert.equal(await moneyBackOpen(completed(0)), true)
+assert.equal(await moneyBackOpen(completed(19)), true)
+assert.equal(await moneyBackOpen(completed(20)), false)
+assert.equal(await moneyBackOpen({ async sql() { throw new Error('down') } }), false)
 
 console.log('price build checks passed')
