@@ -39,11 +39,11 @@ const privateLead = {
 const tiers = publicPricing('Thailand').tiers
 assert.deepEqual(
   tiers.map((tier) => [tier.id, tier.firstHourPrice, tier.extraHourPrice, tier.hourlyPrice]),
-  [['phone', 1150, 600, 1150], ['camera', 2000, 1000, 2000], ['drone', 3000, 1500, 3000]],
+  [['phone', 1690, 790, 1690], ['camera', 2990, 1490, 2990], ['drone', 3500, 1750, 3500]],
 )
 assert.equal(JSON.stringify(tiers).includes('pay'), false)
-assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 1)), [1150, 2000, 3000])
-assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 3)), [2350, 4000, 6000])
+assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 1)), [1690, 2990, 3500])
+assert.deepEqual(tiers.map((tier) => bookingTotal(tier, 3)), [3270, 5970, 7000])
 
 assert.equal(JSON.stringify(toPublicPricing(defaultPricing)).includes('payFirstHour'), false)
 assert.equal(validatePricing(defaultPricing).ok, true)
@@ -55,14 +55,14 @@ const rows = [{ country: 'Thailand', currency: 'THB', default_hours: 2, min_hour
 let reads = 0
 const pricingDb: QueryDatabase = { async sql() { reads += 1; return rows } }
 clearPricingCache()
-assert.equal((await loadPricing(pricingDb, 'Thailand')).tiers[0]?.firstHourPrice, 1200)
+assert.equal((await loadPricing(pricingDb, 'Thailand')).tiers[0]?.firstHourPrice, 1740)
 await loadPricing(pricingDb, 'thailand')
 assert.equal(reads, 1)
 const noRows: QueryDatabase = { async sql() { return [] } }
 const failing: QueryDatabase = { async sql() { throw new Error('down') } }
 clearPricingCache()
-assert.equal((await loadPricing(noRows, 'Fiji')).tiers[0]?.firstHourPrice, 1150)
-assert.equal((await loadPricing(failing, 'Fiji2')).tiers[0]?.firstHourPrice, 1150)
+assert.equal((await loadPricing(noRows, 'Fiji')).tiers[0]?.firstHourPrice, 1690)
+assert.equal((await loadPricing(failing, 'Fiji2')).tiers[0]?.firstHourPrice, 1690)
 clearPricingCache()
 
 
@@ -115,7 +115,7 @@ assert.equal((await post({ ...request, mode: 'later' })).status, 400)
 const made = await post(request)
 assert.equal(made.status, 200)
 const madeBody = (await made.json()) as { bookingId: string; customerToken: string; total: number }
-assert.equal(madeBody.total, 4500)
+assert.equal(madeBody.total, 5250)
 assert.match(String(stored[0]?.pin), /^\d{4}$/)
 assert.equal(stored[0]?.region_id, 'koh-samui')
 assert.equal((await post({ ...request, mode: 'now', startAt: undefined })).status, 200)
@@ -139,15 +139,15 @@ const wrong = await readBooking(new Request('http://x/api/bookings/1?token=nope'
 assert.equal(wrong.status, 404)
 
 // Fees and cancelling.
-assert.equal(lateCancelFee(defaultPricing, 'drone'), 3000)
+assert.equal(lateCancelFee(defaultPricing, 'drone'), 3500)
 assert.equal(noShowFee({ ...defaultPricing, noShowFee: 700 }, 'drone'), 700)
 assert.equal(validatePricing({ ...defaultPricing, lateCancelFee: 0 }).ok, false)
 assert.equal(validatePricing({ ...defaultPricing, cancelFreeHoursScheduled: 100 }).ok, false)
 const held = { status: 'assigned', mode: 'scheduled', service: 'camera', total_amount: 4000, authorization_id: 'AUTH1', created_at: new Date(), assigned_at: new Date() }
 assert.deepEqual(cancelQuote({ ...held, start_at: hoursFromNow(30) }, defaultPricing), { cancellable: true, fee: 0, free: true })
-assert.deepEqual(cancelQuote({ ...held, start_at: hoursFromNow(10) }, defaultPricing), { cancellable: true, fee: 2000, free: false })
+assert.deepEqual(cancelQuote({ ...held, start_at: hoursFromNow(10) }, defaultPricing), { cancellable: true, fee: 2990, free: false })
 assert.equal(cancelQuote({ ...held, mode: 'now', assigned_at: new Date(Date.now() - 2 * 60_000) }, defaultPricing).fee, 0)
-assert.equal(cancelQuote({ ...held, mode: 'now', assigned_at: new Date(Date.now() - 9 * 60_000) }, defaultPricing).fee, 2000)
+assert.equal(cancelQuote({ ...held, mode: 'now', assigned_at: new Date(Date.now() - 9 * 60_000) }, defaultPricing).fee, 2990)
 assert.equal(cancelQuote({ ...held, status: 'searching' }, defaultPricing).fee, 0)
 assert.equal(cancelQuote({ ...held, status: 'in_progress' }, defaultPricing).cancellable, false)
 

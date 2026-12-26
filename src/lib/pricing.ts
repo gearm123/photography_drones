@@ -48,7 +48,7 @@ export function lateCancelFee(config: PricingConfig, service: string): number {
   return config.lateCancelFee ?? config.tiers.find((tier) => tier.id === service)?.firstHourPrice ?? 0
 }
 
-/** Used when the database has no active row, and while prerendering. Matches the seeded Thailand row. */
+/** Used when the database has no active row, and while prerendering. Matches the live Thailand row. */
 export const defaultPricing: PricingConfig = {
   country: 'Thailand',
   currency: 'THB',
@@ -61,9 +61,9 @@ export const defaultPricing: PricingConfig = {
   cancelFreeWindowNowMinutes: 5,
   cancelFreeHoursScheduled: 24,
   tiers: [
-    { id: 'phone', name: serviceTierNames.phone, firstHourPrice: 1150, extraHourPrice: 600, payFirstHour: 1000, payExtraHour: 500 },
-    { id: 'camera', name: serviceTierNames.camera, firstHourPrice: 2000, extraHourPrice: 1000, payFirstHour: 1700, payExtraHour: 850 },
-    { id: 'drone', name: serviceTierNames.drone, firstHourPrice: 3000, extraHourPrice: 1500, payFirstHour: 2600, payExtraHour: 1300 },
+    { id: 'phone', name: serviceTierNames.phone, firstHourPrice: 1690, extraHourPrice: 790, payFirstHour: 1000, payExtraHour: 500 },
+    { id: 'camera', name: serviceTierNames.camera, firstHourPrice: 2990, extraHourPrice: 1490, payFirstHour: 2100, payExtraHour: 1040 },
+    { id: 'drone', name: serviceTierNames.drone, firstHourPrice: 3500, extraHourPrice: 1750, payFirstHour: 2625, payExtraHour: 1310 },
   ],
 }
 

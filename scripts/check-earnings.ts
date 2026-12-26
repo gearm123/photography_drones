@@ -10,12 +10,12 @@ import { sendPayoutReceipt } from '../netlify/functions/lineBot.ts'
 import { decryptText, encryptText } from '../netlify/functions/payoutCrypto.ts'
 
 // ---- Pay rules ----
-assert.equal(jobPay(defaultPricing, 'drone', 1), 2600)
-assert.equal(jobPay(defaultPricing, 'drone', 3), 2600 + 2 * 1300)
+assert.equal(jobPay(defaultPricing, 'drone', 1), 2625)
+assert.equal(jobPay(defaultPricing, 'drone', 3), 2625 + 2 * 1310)
 assert.equal(jobPay(defaultPricing, 'phone', 2), 1000 + 500)
-// No-show: the fee minus the commission (the share the first hour keeps: 2600 of 3000 for drone).
-assert.equal(noShowPay(defaultPricing, 'drone', 3000), 2600)
-assert.equal(noShowPay(defaultPricing, 'camera', 1000), 850)
+// No-show: the fee minus the commission (the share the first hour keeps: 2625 of 3500 for drone).
+assert.equal(noShowPay(defaultPricing, 'drone', 3500), 2625)
+assert.equal(noShowPay(defaultPricing, 'camera', 2990), 2100)
 assert.equal(averageRating([5, 4, 4]), 4.3)
 assert.equal(averageRating([]), null)
 assert.equal(averageRating([6, 0, 3]), 3)
@@ -37,7 +37,7 @@ assert.equal(checkPayoutDetails({ method: 'truemoney', accountName: 'Ada L', acc
 type Row = Record<string, unknown>
 const bookings: Row[] = [
   { id: 1, assigned_photographer_id: 9, service: 'drone', hours: 3, country: 'Thailand', currency: 'THB', captured_amount: 6000, status: 'completed', customer_token: 'tok', rating: null },
-  { id: 2, assigned_photographer_id: 9, service: 'drone', hours: 2, country: 'Thailand', currency: 'THB', captured_amount: 3000, status: 'completed_no_show', customer_token: 'tok2', rating: null },
+  { id: 2, assigned_photographer_id: 9, service: 'drone', hours: 2, country: 'Thailand', currency: 'THB', captured_amount: 3500, status: 'completed_no_show', customer_token: 'tok2', rating: null },
   { id: 3, assigned_photographer_id: 9, service: 'phone', hours: 1, country: 'Thailand', currency: 'THB', captured_amount: 1150, status: 'completed', customer_token: 'tok3', rating: 4 },
   { id: 4, assigned_photographer_id: 9, service: 'phone', hours: 1, country: 'Thailand', currency: 'THB', captured_amount: 0, status: 'in_progress', customer_token: 'tok4', rating: null },
 ]
@@ -68,7 +68,7 @@ const db: QueryDatabase = {
 assert.equal(await recordLedger(db, 1, 'job'), true)
 assert.equal(await recordLedger(db, 1, 'job'), false, 'once per booking')
 assert.equal(await recordLedger(db, 2, 'no_show'), true)
-assert.deepEqual(ledger.map((row) => [row.booking_id, row.kind, row.pay, row.captured]), [[1, 'job', 2600 + 2 * 1300, 6000], [2, 'no_show', 2600, 3000]])
+assert.deepEqual(ledger.map((row) => [row.booking_id, row.kind, row.pay, row.captured]), [[1, 'job', 2625 + 2 * 1310, 6000], [2, 'no_show', 2625, 3500]])
 
 const rate = (id: number, token: string, body: unknown) =>
   rateBooking(new Request(`http://x/api/bookings/${id}/rate?token=${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), db)
