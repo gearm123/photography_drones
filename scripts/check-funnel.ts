@@ -12,12 +12,14 @@ const good = { visit: 'a1b2c3d4-e5f6', event: 'ready', mode: 'now', source: 'Fac
 assert.equal((await send(good)).status, 204)
 assert.deepEqual(inserted[0], ['a1b2c3d4-e5f6', 'ready', '', 'now', 'facebook', 'iphone', 'facebook', 900])
 assert.equal((await send({ visit: 'a1b2c3d4', event: 'open' })).status, 204, 'only visit and event are required')
+assert.deepEqual(inserted[1], ['a1b2c3d4', 'open', '', null, null, null, null, null])
+const unknown = { visit: 'a1b2c3d4', event: 'open', mode: 'later', source: 'jane@example.com', device: 'ipad', inApp: 'line', ms: 1.5, detail: 'Jane Doe' }
+assert.equal((await send(unknown)).status, 204, 'unknown optional values do not reject the event')
+assert.deepEqual(inserted[2], ['a1b2c3d4', 'open', '', null, null, null, 'other', null])
 for (const bad of [
-  'not json', 'null', { event: 'open' }, { ...good, visit: 'x' }, { ...good, event: 'paid' }, { ...good, detail: 'Jane Doe' },
-  { ...good, mode: 'later' }, { ...good, device: 'ipad' }, { ...good, inApp: 'line' }, { ...good, ms: 1.5 }, { ...good, ms: -1 },
-  { ...good, source: 'a'.repeat(41) }, { ...good, source: 'jane@example.com' }, { ...good, email: 'jane@example.com' },
+  'not json', 'null', { event: 'open' }, { ...good, visit: 'x' }, { ...good, event: 'paid' }, { ...good, email: 'jane@example.com' },
 ]) assert.equal((await send(bad)).status, 400, JSON.stringify(bad))
-assert.equal(inserted.length, 2)
+assert.equal(inserted.length, 3)
 
 // ---- Periods are Thailand days ----
 const now = Date.parse('2026-12-26T18:00:00Z') // 01:00 on the 27th in Thailand
@@ -41,6 +43,7 @@ assert.equal(facebook.visits, 2)
 assert.deepEqual(facebook.visitsByDevice, { iphone: 1, android: 1, desktop: 0, unknown: 0 })
 assert.equal(facebook.steps.find((step) => step.event === 'ready')?.visits, 2)
 assert.equal(facebook.readyMedianMs, 2000)
+assert.deepEqual(facebook.visitsByApp.map((item) => [item.app, item.visits]), [['browser', 2], ['facebook', 0], ['instagram', 0], ['other', 0]])
 assert.deepEqual(facebook.formErrors.map((item) => [item.field, item.visits]), [['phone', 1], ['email', 1]])
 assert.deepEqual(facebook.sources, ['facebook', 'google'])
 assert.equal(summarizeFunnel(rows, 'all').visits, 3)

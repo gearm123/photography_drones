@@ -25,23 +25,21 @@ export async function recordBookingEvent(req: Request, db: () => QueryDatabase):
   }
   const { visit, event, mode, source, device, inApp, ms, detail, ...rest } = (body ?? {}) as Record<string, unknown>
   const allowed = (value: unknown, list: readonly string[]) => typeof value === 'string' && list.includes(value)
-  const optional = (value: unknown, list: string[]) => value === undefined || allowed(value, list)
-  if (
-    typeof visit !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(visit) ||
-    !allowed(event, funnelEvents) ||
-    !optional(mode, modes) || !optional(device, devices) || !optional(inApp, inApps) || !optional(detail, details) ||
-    // A plain tag only, so an email address or a sentence cannot be stored here.
-    (source !== undefined && (typeof source !== 'string' || !/^[A-Za-z0-9_.-]{0,40}$/.test(source))) ||
-    (ms !== undefined && (typeof ms !== 'number' || !Number.isInteger(ms) || ms < 0 || ms > DAY)) ||
-    Object.keys(rest).length > 0
-  ) {
+  if (typeof visit !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(visit) || !allowed(event, funnelEvents) || Object.keys(rest).length > 0) {
     return json(400, { error: 'Invalid event.' })
   }
+  // An optional value we do not know is left out, never stored as sent, and the event still counts.
+  const known = (value: unknown, list: string[]) => (allowed(value, list) ? (value as string) : null)
+  // A plain tag only, so an email address or a sentence cannot be stored here.
+  const tag = typeof source === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(source) ? source.toLowerCase() : null
+  // Missing means a normal browser; a value we do not know still means some app.
+  const app = typeof inApp === 'string' && inApp !== '' ? (known(inApp, inApps) ?? 'other') : null
+  const time = typeof ms === 'number' && Number.isInteger(ms) && ms >= 0 && ms <= DAY ? ms : null
 
   try {
     await db().sql`
       INSERT INTO booking_events (visit, event, detail, mode, source, device, in_app, ms)
-      VALUES (${visit}, ${event as string}, ${(detail as string | undefined) ?? ''}, ${mode ?? null}, ${(source as string | undefined)?.toLowerCase() || null}, ${device ?? null}, ${inApp ?? null}, ${ms ?? null})
+      VALUES (${visit}, ${event as string}, ${known(detail, details) ?? ''}, ${known(mode, modes)}, ${tag}, ${known(device, devices)}, ${app}, ${time})
       ON CONFLICT (visit, event, detail) DO NOTHING
     `
     return new Response(null, { status: 204 })
@@ -68,14 +66,15 @@ function median(values: number[]): number | null {
 
 /** Counts visits, not rows. A visit matches the source, and has a device, if any of its events says so. */
 export function summarizeFunnel(rows: Row[], source: string): Omit<FunnelReport, 'bookings'> {
-  const visits = new Map<string, { sources: Set<string>; device: FunnelDevice; rows: Row[] }>()
+  const visits = new Map<string, { sources: Set<string>; device: FunnelDevice; app: string; rows: Row[] }>()
   for (const row of rows) {
     const id = String(row.visit)
-    const visit = visits.get(id) ?? { sources: new Set<string>(), device: 'unknown' as FunnelDevice, rows: [] }
+    const visit = visits.get(id) ?? { sources: new Set<string>(), device: 'unknown' as FunnelDevice, app: 'browser', rows: [] }
     visits.set(id, visit)
     visit.rows.push(row)
     if (row.source) visit.sources.add(String(row.source))
     if (row.device) visit.device = String(row.device) as FunnelDevice
+    if (row.in_app) visit.app = String(row.in_app)
   }
   const all = [...visits.values()]
   const chosen = source === 'all' ? all : all.filter((visit) => visit.sources.has(source))
@@ -89,6 +88,7 @@ export function summarizeFunnel(rows: Row[], source: string): Omit<FunnelReport,
   return {
     visits: total.visits,
     visitsByDevice: total.byDevice,
+    visitsByApp: ['browser', ...inApps].map((app) => ({ app, visits: chosen.filter((visit) => visit.app === app).length })),
     steps: funnelEvents.map((event) => ({ event, ...count((row) => row.event === event) })),
     readyMedianMs: median(readyTimes),
     formErrors: details
@@ -107,7 +107,7 @@ export async function funnelReport(req: Request, db: QueryDatabase, now = Date.n
 
   try {
     const rows = await db.sql`
-      SELECT visit, event, detail, source, device, ms FROM booking_events
+      SELECT visit, event, detail, source, device, in_app, ms FROM booking_events
       WHERE created_at >= ${start} AND created_at < ${end}
     `
     // PayPal holds the money first (authorized_at) and captures it later (paid_at); either one means the customer paid.

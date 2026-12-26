@@ -13,6 +13,7 @@ export type DeviceCounts = Record<FunnelDevice, number>
 export type FunnelReport = {
   visits: number
   visitsByDevice: DeviceCounts
+  visitsByApp: { app: string; visits: number }[]
   steps: { event: string; visits: number; byDevice: DeviceCounts }[]
   readyMedianMs: number | null
   formErrors: { field: string; visits: number; byDevice: DeviceCounts }[]

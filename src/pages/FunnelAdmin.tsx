@@ -74,6 +74,7 @@ function Report({ report }: { report: FunnelReport }) {
   return (
     <>
       <FunnelTable first="Step" rows={rows} total={report.visits} />
+      <p className="mt-4 text-sm">Visits by app: {report.visitsByApp.map((item) => `${item.app} ${item.visits}`).join(' · ')}</p>
       <p className="mt-4 text-sm">Median time to ready: {report.readyMedianMs === null ? '—' : `${report.readyMedianMs} ms`}</p>
       <h3 className="mt-8 text-xl">Form errors by field</h3>
       {report.formErrors.length ? (
