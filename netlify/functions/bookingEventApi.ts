@@ -12,7 +12,8 @@ const modes = ['now', 'scheduled']
 const devices = ['iphone', 'android', 'desktop']
 const inApps = ['facebook', 'instagram', 'other']
 const formDetails = ['name', 'phone', 'email', 'place', 'time', 'server', 'network']
-const errorDetails = ['syntax', 'chunk_load', 'webgl', 'network', 'promise', 'other']
+const errorDetails = ['syntax', 'chunk_load', 'webgl', 'network', 'promise', 'other', 'own_script', 'external_script']
+const errorPlaces = ['loading', 'home', 'search', 'confirm', 'form']
 const nets = ['slow-2g', '2g', '3g', '4g']
 /** The events that are steps forward, in order. */
 const stages = funnelEvents.filter((event) => event !== 'js_error' && event !== 'left')
@@ -28,7 +29,7 @@ export async function recordBookingEvent(req: Request, db: () => QueryDatabase, 
   } catch {
     body = null
   }
-  const { visit, event, mode, source, device, inApp, ms, detail, hidden, browserVersion, net, stage, ...rest } = (body ?? {}) as Record<string, unknown>
+  const { visit, event, mode, source, device, inApp, ms, detail, hidden, browserVersion, net, stage, where, ...rest } = (body ?? {}) as Record<string, unknown>
   const allowed = (value: unknown, list: readonly string[]) => typeof value === 'string' && list.includes(value)
   if (typeof visit !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(visit) || !allowed(event, funnelEvents) || Object.keys(rest).length > 0) {
     return json(400, { error: 'Invalid event.' })
@@ -46,9 +47,9 @@ export async function recordBookingEvent(req: Request, db: () => QueryDatabase, 
   try {
     // A page can be left more than once, so "left" keeps the latest; every other event keeps the first.
     await db().sql`
-      INSERT INTO booking_events (visit, event, detail, mode, source, device, in_app, ms, country, hidden, browser_version, net, stage)
+      INSERT INTO booking_events (visit, event, detail, mode, source, device, in_app, ms, country, hidden, browser_version, net, stage, error_where)
       VALUES (${visit}, ${event as string}, ${reason}, ${known(mode, modes)}, ${tag}, ${known(device, devices)}, ${app}, ${whole(ms, 0, DAY)},
-        ${country}, ${typeof hidden === 'boolean' ? hidden : null}, ${whole(browserVersion, 1, 999)}, ${known(net, nets)}, ${known(stage, [...funnelEvents])})
+        ${country}, ${typeof hidden === 'boolean' ? hidden : null}, ${whole(browserVersion, 1, 999)}, ${known(net, nets)}, ${known(stage, [...funnelEvents])}, ${event === 'js_error' ? known(where, errorPlaces) : null})
       ON CONFLICT (visit, event, detail) DO UPDATE
       SET ms = COALESCE(EXCLUDED.ms, booking_events.ms), stage = COALESCE(EXCLUDED.stage, booking_events.stage), net = COALESCE(EXCLUDED.net, booking_events.net)
       WHERE booking_events.event = 'left'
@@ -92,6 +93,16 @@ function tally(visits: Visit[], values: (visit: Visit) => unknown[]): Tally {
 function lastStage(visit: Visit): string {
   const said = visit.rows.find((row) => row.event === 'left' && row.stage)?.stage
   return String(said ?? [...stages].reverse().find((stage) => has(visit, stage)) ?? 'unknown')
+}
+
+function errorGroup(device: FunnelDevice, visits: Visit[]) {
+  const errors = (visit: Visit) => visit.rows.filter((row) => row.event === 'js_error')
+  return {
+    device,
+    visits: visits.length,
+    errors: tally(visits, (visit) => errors(visit).map((row) => row.detail || 'unknown')),
+    wheres: tally(visits, (visit) => errors(visit).map((row) => row.error_where || 'unknown')),
+  }
 }
 
 function notReady(device: FunnelDevice, visits: Visit[]): NotReady {
@@ -151,6 +162,9 @@ export function summarizeFunnel(rows: Row[], source: string, country = 'all'): O
     notReady: funnelDevices
       .map((device) => notReady(device, chosen.filter((visit) => visit.device === device && !has(visit, 'ready'))))
       .filter((group) => group.visits > 0),
+    jsErrors: funnelDevices
+      .map((device) => errorGroup(device, chosen.filter((visit) => visit.device === device && has(visit, 'js_error'))))
+      .filter((group) => group.visits > 0),
   }
 }
 
@@ -165,7 +179,7 @@ export async function funnelReport(req: Request, db: QueryDatabase, now = Date.n
 
   try {
     const rows = await db.sql`
-      SELECT visit, event, detail, source, device, in_app, ms, country, hidden, browser_version, net, stage FROM booking_events
+      SELECT visit, event, detail, source, device, in_app, ms, country, hidden, browser_version, net, stage, error_where FROM booking_events
       WHERE created_at >= ${start} AND created_at < ${end}
     `
     // PayPal holds the money first (authorized_at) and captures it later (paid_at); either one means the customer paid.

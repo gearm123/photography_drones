@@ -10,12 +10,12 @@ const send = (body: unknown) =>
 const good = { visit: 'a1b2c3d4-e5f6', event: 'ready', mode: 'now', source: 'Facebook', device: 'iphone', inApp: 'facebook', ms: 900 }
 
 assert.equal((await send(good)).status, 204)
-assert.deepEqual(inserted[0], ['a1b2c3d4-e5f6', 'ready', '', 'now', 'facebook', 'iphone', 'facebook', 900, null, null, null, null, null])
+assert.deepEqual(inserted[0], ['a1b2c3d4-e5f6', 'ready', '', 'now', 'facebook', 'iphone', 'facebook', 900, null, null, null, null, null, null])
 assert.equal((await send({ visit: 'a1b2c3d4', event: 'open' })).status, 204, 'only visit and event are required')
-assert.deepEqual(inserted[1], ['a1b2c3d4', 'open', '', null, null, null, null, null, null, null, null, null, null])
+assert.deepEqual(inserted[1], ['a1b2c3d4', 'open', '', null, null, null, null, null, null, null, null, null, null, null])
 const unknown = { visit: 'a1b2c3d4', event: 'open', mode: 'later', source: 'jane@example.com', device: 'ipad', inApp: 'line', ms: 1.5, detail: 'Jane Doe' }
 assert.equal((await send(unknown)).status, 204, 'unknown optional values do not reject the event')
-assert.deepEqual(inserted[2], ['a1b2c3d4', 'open', '', null, null, null, 'other', null, null, null, null, null, null])
+assert.deepEqual(inserted[2], ['a1b2c3d4', 'open', '', null, null, null, 'other', null, null, null, null, null, null, null])
 for (const bad of [
   'not json', 'null', { event: 'open' }, { ...good, visit: 'x' }, { ...good, event: 'paid' }, { ...good, email: 'jane@example.com' }, { ...good, country: 'TH' },
 ]) assert.equal((await send(bad)).status, 400, JSON.stringify(bad))
@@ -28,12 +28,16 @@ const stored = async (body: object, country?: string) => {
   const values = inserted.at(-1) ?? []
   return { event: values[1], detail: values[2], rest: values.slice(8) }
 }
-assert.deepEqual(await stored({ event: 'left', hidden: false, browserVersion: 131, net: '3g', stage: 'app_start' }, 'TH'), { event: 'left', detail: '', rest: ['TH', false, 131, '3g', 'app_start'] })
-assert.deepEqual((await stored({ event: 'app_start', hidden: 'yes', browserVersion: '131', net: '5g', stage: 'Jane' }, 'Thailand')).rest, [null, null, null, null, null])
+assert.deepEqual(await stored({ event: 'left', hidden: false, browserVersion: 131, net: '3g', stage: 'app_start' }, 'TH'), { event: 'left', detail: '', rest: ['TH', false, 131, '3g', 'app_start', null] })
+assert.deepEqual((await stored({ event: 'app_start', hidden: 'yes', browserVersion: '131', net: '5g', stage: 'Jane', where: 'home' }, 'Thailand')).rest, [null, null, null, null, null, null])
 assert.equal((await stored({ event: 'js_error', detail: 'chunk_load' })).detail, 'chunk_load')
 assert.equal((await stored({ event: 'js_error', detail: 'TypeError: x is undefined' })).detail, '', 'error text is never stored')
 assert.equal((await stored({ event: 'js_error', detail: 'phone' })).detail, '')
 assert.equal((await stored({ event: 'form_error', detail: 'syntax' })).detail, '')
+
+for (const detail of ['own_script', 'external_script']) assert.equal((await stored({ event: 'js_error', detail })).detail, detail)
+assert.equal((await stored({ event: 'js_error', where: 'confirm' })).rest.at(-1), 'confirm')
+assert.equal((await stored({ event: 'js_error', where: 'at app.js:12' })).rest.at(-1), null)
 
 // ---- Periods are Thailand days ----
 const now = Date.parse('2026-12-26T18:00:00Z') // 01:00 on the 27th in Thailand
@@ -80,6 +84,16 @@ assert.deepEqual(summarizeFunnel([...rows, ...early], 'facebook').notReady, [{
   browserVersions: [{ value: '120', visits: 1 }],
   nets: [{ value: '3g', visits: 1 }],
   errors: [{ value: 'chunk_load', visits: 1 }],
+}])
+
+assert.deepEqual(summarizeFunnel([
+  { visit: 'f', event: 'ready', detail: '', device: 'iphone' },
+  { visit: 'f', event: 'js_error', detail: 'own_script', error_where: 'search' },
+  { visit: 'f', event: 'js_error', detail: 'external_script' },
+], 'all').jsErrors, [{
+  device: 'iphone', visits: 1,
+  errors: [{ value: 'external_script', visits: 1 }, { value: 'own_script', visits: 1 }],
+  wheres: [{ value: 'search', visits: 1 }, { value: 'unknown', visits: 1 }],
 }])
 
 const reportDb: QueryDatabase = { async sql(strings) { return strings.join('?').includes('FROM bookings') ? [{ created: '5', paid: '2' }] : rows } }

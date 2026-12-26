@@ -24,6 +24,9 @@ export type NotReady = {
   errors: Tally
 }
 
+/** JavaScript errors of one device, ready or not. */
+export type ErrorGroup = { device: FunnelDevice; visits: number; errors: Tally; wheres: Tally }
+
 export type FunnelReport = {
   visits: number
   visitsByDevice: DeviceCounts
@@ -35,5 +38,6 @@ export type FunnelReport = {
   countries: string[]
   byCountry: { country: string; visits: number; ready: number }[]
   notReady: NotReady[]
+  jsErrors: ErrorGroup[]
   bookings: { created: number; paid: number; unpaid: number }
 }

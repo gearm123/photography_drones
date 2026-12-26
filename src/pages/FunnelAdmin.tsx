@@ -97,6 +97,19 @@ function Report({ report }: { report: FunnelReport }) {
       />
       <h3 className="mt-8 text-xl">Visits without ready</h3>
       {report.notReady.length ? <NotReadyTable groups={report.notReady} /> : <p className="mt-3 text-sm text-muted">None.</p>}
+      <h3 className="mt-8 text-xl">JavaScript errors</h3>
+      {report.jsErrors.length ? (
+        <SimpleTable
+          headings={['', ...report.jsErrors.map((group) => group.device)]}
+          rows={[
+            ['Visits', ...report.jsErrors.map((group) => group.visits)],
+            ['Kind', ...report.jsErrors.map((group) => listed(group.errors))],
+            ['Where', ...report.jsErrors.map((group) => listed(group.wheres))],
+          ]}
+        />
+      ) : (
+        <p className="mt-3 text-sm text-muted">None.</p>
+      )}
       <h3 className="mt-8 text-xl">Form errors by field</h3>
       {report.formErrors.length ? (
         <FunnelTable first="Field" rows={report.formErrors.map((item) => ({ label: item.field, visits: item.visits, byDevice: item.byDevice }))} total={report.visits} />
