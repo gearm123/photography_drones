@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
 import { DispatchAdmin } from './DispatchAdmin.tsx'
+import { FunnelAdmin } from './FunnelAdmin.tsx'
 import { PayoutsAdmin } from './PayoutsAdmin.tsx'
 import { PhotographerAdmin } from './PhotographerAdmin.tsx'
 import { PricingAdmin } from './PricingAdmin.tsx'
@@ -264,10 +265,10 @@ function LeadLists({
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
-  const [tab, setTab] = useState<'photographers' | 'bookings' | 'dispatch' | 'payouts' | 'pricing'>('photographers')
+  const [tab, setTab] = useState<'photographers' | 'bookings' | 'dispatch' | 'payouts' | 'pricing' | 'funnel'>('photographers')
   const tabs = (
     <div className="mt-10 flex flex-wrap gap-2" role="group" aria-label="Admin sections">
-      {(['photographers', 'bookings', 'dispatch', 'payouts', 'pricing'] as const).map((value) => (
+      {(['photographers', 'bookings', 'dispatch', 'payouts', 'pricing', 'funnel'] as const).map((value) => (
         <button
           key={value}
           type="button"
@@ -280,6 +281,16 @@ function LeadLists({
       ))}
     </div>
   )
+  if (tab === 'funnel') {
+    return (
+      <>
+        {tabs}
+        <div className="mt-12">
+          <FunnelAdmin />
+        </div>
+      </>
+    )
+  }
   if (tab === 'pricing') {
     return (
       <>

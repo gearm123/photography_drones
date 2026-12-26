@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict'
+import type { QueryDatabase } from '../src/lib/publicPhotographerApi.ts'
+import { funnelReport, periodRange, recordBookingEvent, summarizeFunnel } from '../netlify/functions/bookingEventApi.ts'
+
+// ---- Recording ----
+const inserted: unknown[][] = []
+const db: QueryDatabase = { async sql(_strings, ...values) { inserted.push(values); return [] } }
+const send = (body: unknown) =>
+  recordBookingEvent(new Request('http://x/api/booking-event', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: typeof body === 'string' ? body : JSON.stringify(body) }), () => db)
+const good = { visit: 'a1b2c3d4-e5f6', event: 'ready', mode: 'now', source: 'Facebook', device: 'iphone', inApp: 'facebook', ms: 900 }
+
+assert.equal((await send(good)).status, 204)
+assert.deepEqual(inserted[0], ['a1b2c3d4-e5f6', 'ready', '', 'now', 'facebook', 'iphone', 'facebook', 900])
+assert.equal((await send({ visit: 'a1b2c3d4', event: 'open' })).status, 204, 'only visit and event are required')
+for (const bad of [
+  'not json', 'null', { event: 'open' }, { ...good, visit: 'x' }, { ...good, event: 'paid' }, { ...good, detail: 'Jane Doe' },
+  { ...good, mode: 'later' }, { ...good, device: 'ipad' }, { ...good, inApp: 'line' }, { ...good, ms: 1.5 }, { ...good, ms: -1 },
+  { ...good, source: 'a'.repeat(41) }, { ...good, source: 'jane@example.com' }, { ...good, email: 'jane@example.com' },
+]) assert.equal((await send(bad)).status, 400, JSON.stringify(bad))
+assert.equal(inserted.length, 2)
+
+// ---- Periods are Thailand days ----
+const now = Date.parse('2026-12-26T18:00:00Z') // 01:00 on the 27th in Thailand
+const range = (period: 'today' | 'yesterday' | '7d') => Object.values(periodRange(period, now)).map((date) => date.toISOString())
+assert.deepEqual(range('today'), ['2026-12-26T17:00:00.000Z', '2026-12-27T17:00:00.000Z'])
+assert.deepEqual(range('yesterday'), ['2026-12-25T17:00:00.000Z', '2026-12-26T17:00:00.000Z'])
+assert.deepEqual(range('7d'), ['2026-12-20T17:00:00.000Z', '2026-12-27T17:00:00.000Z'])
+
+// ---- The report ----
+const rows = [
+  { visit: 'a', event: 'open', detail: '', source: 'facebook', device: 'iphone', ms: null },
+  { visit: 'a', event: 'ready', detail: '', source: null, device: null, ms: 1000 },
+  { visit: 'a', event: 'form_error', detail: 'phone', source: null, device: null, ms: null },
+  { visit: 'a', event: 'form_error', detail: 'email', source: null, device: null, ms: null },
+  { visit: 'b', event: 'open', detail: '', source: 'facebook', device: 'android', ms: null },
+  { visit: 'b', event: 'ready', detail: '', source: 'facebook', device: 'android', ms: 3000 },
+  { visit: 'c', event: 'open', detail: '', source: 'google', device: 'desktop', ms: null },
+]
+const facebook = summarizeFunnel(rows, 'facebook')
+assert.equal(facebook.visits, 2)
+assert.deepEqual(facebook.visitsByDevice, { iphone: 1, android: 1, desktop: 0, unknown: 0 })
+assert.equal(facebook.steps.find((step) => step.event === 'ready')?.visits, 2)
+assert.equal(facebook.readyMedianMs, 2000)
+assert.deepEqual(facebook.formErrors.map((item) => [item.field, item.visits]), [['phone', 1], ['email', 1]])
+assert.deepEqual(facebook.sources, ['facebook', 'google'])
+assert.equal(summarizeFunnel(rows, 'all').visits, 3)
+
+const reportDb: QueryDatabase = { async sql(strings) { return strings.join('?').includes('FROM bookings') ? [{ created: '5', paid: '2' }] : rows } }
+const report = await (await funnelReport(new Request('http://x/api/admin/funnel'), reportDb)).json() as { visits: number; bookings: unknown }
+assert.equal(report.visits, 2, 'facebook by default')
+assert.deepEqual(report.bookings, { created: 5, paid: 2, unpaid: 3 })
+assert.equal((await funnelReport(new Request('http://x/api/admin/funnel?period=year'), reportDb)).status, 400)
+
+console.log('funnel checks passed')
