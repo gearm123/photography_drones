@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { funnelDevices, funnelPeriods, type DeviceCounts, type FunnelPeriod, type FunnelReport, type NotReady, type Tally } from '../lib/funnel.ts'
+import { funnelDevices, funnelPeriods, type DeviceCounts, type FunnelPeriod, type FunnelReport, type NotReady, type Tally, type VisitRow } from '../lib/funnel.ts'
 import { request } from './adminRequest.ts'
 
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
@@ -120,6 +120,9 @@ function Report({ report }: { report: FunnelReport }) {
       <p className="mt-3 text-sm">
         Created: {report.bookings.created} · Paid: {report.bookings.paid} · Unpaid or expired: {report.bookings.unpaid}
       </p>
+      <h3 className="mt-8 text-xl">Visits</h3>
+      <p className="mt-1 text-sm text-muted">Newest first, up to 200. Thailand time.</p>
+      {report.visitList.length ? <VisitTable visits={report.visitList} /> : <p className="mt-3 text-sm text-muted">None.</p>}
     </>
   )
 }
@@ -137,6 +140,47 @@ function NotReadyTable({ groups }: { groups: NotReady[] }) {
     ['js_error', (group) => listed(group.errors)],
   ]
   return <SimpleTable headings={['', ...groups.map((group) => group.device)]} rows={lines.map(([label, value]) => [label, ...groups.map(value)])} />
+}
+
+const seconds = (ms: number | null) => (ms === null ? '—' : (ms / 1000).toFixed(1))
+
+function VisitTable({ visits }: { visits: VisitRow[] }) {
+  return (
+    <div className="mt-4 overflow-x-auto rounded-2xl border border-line bg-foam">
+      <table className="w-full whitespace-nowrap text-left text-sm">
+        <thead className="text-muted">
+          <tr>
+            {['Thailand time', 'Device', 'In-app browser', 'Browser version', 'Opened hidden', 'Furthest step', 'Ready after (s)', 'Left after (s)', 'Error type'].map((heading) => (
+              <th key={heading} className="px-4 py-3 font-medium">
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {visits.map((visit, index) => (
+            <tr key={index} className="border-t border-line">
+              {[
+                visit.time,
+                visit.device,
+                visit.app,
+                visit.browserVersion ?? '—',
+                visit.hidden === null ? '—' : visit.hidden ? 'yes' : 'no',
+                visit.step,
+                seconds(visit.readyMs),
+                seconds(visit.leftMs),
+                visit.errors.join(', ') || '—',
+              ].map((cell, column) => (
+                <td key={column} className="px-4 py-2">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 /** The first cell of each row names it. */

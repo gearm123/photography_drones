@@ -96,9 +96,28 @@ assert.deepEqual(summarizeFunnel([
   wheres: [{ value: 'search', visits: 1 }, { value: 'unknown', visits: 1 }],
 }])
 
+const at = (second: number) => new Date(Date.UTC(2026, 11, 26, 18, 0, second))
+const list = summarizeFunnel([
+  { visit: 'g', event: 'open', detail: '', device: 'android', source: 'facebook', in_app: 'facebook', browser_version: 120, hidden: true, created_at: at(1) },
+  { visit: 'g', event: 'left', detail: '', ms: 4000, stage: 'app_start', created_at: at(5) },
+  { visit: 'g', event: 'js_error', detail: 'chunk_load', created_at: at(2) },
+  { visit: 'h', event: 'open', detail: '', device: 'iphone', source: 'facebook', created_at: at(30).toISOString() },
+  { visit: 'h', event: 'ready', detail: '', ms: 900, created_at: at(31).toISOString() },
+  { visit: 'i', event: 'open', detail: '', source: 'google', created_at: at(40) },
+], 'facebook').visitList
+assert.deepEqual(list, [
+  { time: '2026-12-27 01:00:30', device: 'iphone', app: 'browser', browserVersion: null, hidden: null, step: 'ready', readyMs: 900, leftMs: null, errors: [] },
+  { time: '2026-12-27 01:00:01', device: 'android', app: 'facebook', browserVersion: 120, hidden: true, step: 'app_start', readyMs: null, leftMs: 4000, errors: ['chunk_load'] },
+])
+const many = Array.from({ length: 201 }, (_, index) => ({ visit: `v${index}`, event: 'open', detail: '', created_at: at(index) }))
+const capped = summarizeFunnel(many, 'all').visitList
+assert.equal(capped.length, 200)
+assert.equal(capped[0].time, '2026-12-27 01:03:20', 'newest first, the oldest is dropped')
+
 const reportDb: QueryDatabase = { async sql(strings) { return strings.join('?').includes('FROM bookings') ? [{ created: '5', paid: '2' }] : rows } }
-const report = await (await funnelReport(new Request('http://x/api/admin/funnel'), reportDb)).json() as { visits: number; bookings: unknown }
+const report = await (await funnelReport(new Request('http://x/api/admin/funnel'), reportDb)).json() as { visits: number; visitList: unknown[]; bookings: unknown }
 assert.equal(report.visits, 2, 'facebook by default')
+assert.equal(report.visitList.length, 2)
 assert.deepEqual(report.bookings, { created: 5, paid: 2, unpaid: 3 })
 assert.equal((await funnelReport(new Request('http://x/api/admin/funnel?period=year'), reportDb)).status, 400)
 

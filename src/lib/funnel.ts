@@ -27,7 +27,22 @@ export type NotReady = {
 /** JavaScript errors of one device, ready or not. */
 export type ErrorGroup = { device: FunnelDevice; visits: number; errors: Tally; wheres: Tally }
 
+/** One visit, for the "Visits" list. `null` means the visit never reported it. */
+export type VisitRow = {
+  /** Thailand time of the first event, "YYYY-MM-DD HH:mm:ss". */
+  time: string
+  device: FunnelDevice
+  app: string
+  browserVersion: number | null
+  hidden: boolean | null
+  step: string
+  readyMs: number | null
+  leftMs: number | null
+  errors: string[]
+}
+
 export type FunnelReport = {
+  visitList: VisitRow[]
   visits: number
   visitsByDevice: DeviceCounts
   visitsByApp: { app: string; visits: number }[]

@@ -1,4 +1,4 @@
-import { funnelDevices, funnelEvents, funnelPeriods, type DeviceCounts, type FunnelDevice, type FunnelPeriod, type FunnelReport, type NotReady, type Tally } from '../../src/lib/funnel.ts'
+import { funnelDevices, funnelEvents, funnelPeriods, type DeviceCounts, type FunnelDevice, type FunnelPeriod, type FunnelReport, type NotReady, type Tally, type VisitRow } from '../../src/lib/funnel.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, saveFailed } from './leadHttp.ts'
 
@@ -95,6 +95,32 @@ function lastStage(visit: Visit): string {
   return String(said ?? [...stages].reverse().find((stage) => has(visit, stage)) ?? 'unknown')
 }
 
+/** The later of the furthest step that arrived and the one the page named when it was left. */
+function furthestStep(visit: Visit): string {
+  const reached = visit.rows.flatMap((row) => [row.event, row.stage])
+  return [...stages].reverse().find((stage) => reached.includes(stage)) ?? 'unknown'
+}
+
+function visitRow(visit: Visit): VisitRow & { at: number } {
+  const first = (event: string, key: string) => visit.rows.find((row) => row.event === event && row[key] != null)?.[key]
+  const number = (value: unknown) => (value == null ? null : Number(value))
+  const times = visit.rows.flatMap((row) => (row.created_at == null ? [] : [new Date(row.created_at as string | Date).getTime()]))
+  const at = times.length ? Math.min(...times) : 0
+  const hidden = first('open', 'hidden')
+  return {
+    at,
+    time: at ? new Date(at + BANGKOK).toISOString().slice(0, 19).replace('T', ' ') : '',
+    device: visit.device,
+    app: visit.app,
+    browserVersion: number(visit.rows.find((row) => row.browser_version != null)?.browser_version),
+    hidden: typeof hidden === 'boolean' ? hidden : null,
+    step: furthestStep(visit),
+    readyMs: number(first('ready', 'ms')),
+    leftMs: number(first('left', 'ms')),
+    errors: [...new Set(visit.rows.filter((row) => row.event === 'js_error').map((row) => String(row.detail || 'unknown')))].sort(),
+  }
+}
+
 function errorGroup(device: FunnelDevice, visits: Visit[]) {
   const errors = (visit: Visit) => visit.rows.filter((row) => row.event === 'js_error')
   return {
@@ -143,6 +169,11 @@ export function summarizeFunnel(rows: Row[], source: string, country = 'all'): O
   const total = count(() => true)
   const readyTimes = chosen.flatMap((visit) => visit.rows.filter((row) => row.event === 'ready' && row.ms != null).map((row) => Number(row.ms)))
   return {
+    visitList: chosen
+      .map(visitRow)
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 200)
+      .map(({ at: _at, ...row }) => row),
     visits: total.visits,
     visitsByDevice: total.byDevice,
     visitsByApp: ['browser', ...inApps].map((app) => ({ app, visits: chosen.filter((visit) => visit.app === app).length })),
@@ -179,7 +210,7 @@ export async function funnelReport(req: Request, db: QueryDatabase, now = Date.n
 
   try {
     const rows = await db.sql`
-      SELECT visit, event, detail, source, device, in_app, ms, country, hidden, browser_version, net, stage, error_where FROM booking_events
+      SELECT visit, event, detail, source, device, in_app, ms, country, hidden, browser_version, net, stage, error_where, created_at FROM booking_events
       WHERE created_at >= ${start} AND created_at < ${end}
     `
     // PayPal holds the money first (authorized_at) and captures it later (paid_at); either one means the customer paid.
