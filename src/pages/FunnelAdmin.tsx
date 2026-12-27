@@ -87,6 +87,8 @@ function Report({ report }: { report: FunnelReport }) {
   return (
     <>
       <FunnelTable first="Step" rows={rows} total={report.visits} />
+      <p className="mt-4 text-sm">Hidden copies: {report.hiddenCopies}</p>
+      <p className="mt-1 text-sm text-muted">Opened hidden and never ready. Not counted anywhere else on this tab.</p>
       <p className="mt-4 text-sm">Visits by app: {report.visitsByApp.map((item) => `${item.app} ${item.visits}`).join(' · ')}</p>
       <p className="mt-4 text-sm">Median time to ready: {report.readyMedianMs === null ? '—' : `${report.readyMedianMs} ms`}</p>
       <h3 className="mt-8 text-xl">By country</h3>
@@ -134,7 +136,6 @@ function NotReadyTable({ groups }: { groups: NotReady[] }) {
     ['Visits', (group) => group.visits],
     ['Median ms at left', (group) => group.leftMedianMs ?? '—'],
     ['Last stage', (group) => listed(group.stages)],
-    ['Hidden opens', (group) => group.hiddenOpens],
     ['Browser versions', (group) => listed(group.browserVersions)],
     ['Net', (group) => listed(group.nets)],
     ['js_error', (group) => listed(group.errors)],

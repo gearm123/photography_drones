@@ -35,6 +35,7 @@ assert.equal((await stored({ event: 'js_error', detail: 'TypeError: x is undefin
 assert.equal((await stored({ event: 'js_error', detail: 'phone' })).detail, '')
 assert.equal((await stored({ event: 'form_error', detail: 'syntax' })).detail, '')
 
+for (const event of ['start_tap', 'day_chosen', 'place_chosen']) assert.equal((await stored({ event })).event, event)
 for (const detail of ['own_script', 'external_script']) assert.equal((await stored({ event: 'js_error', detail })).detail, detail)
 assert.equal((await stored({ event: 'js_error', where: 'confirm' })).rest.at(-1), 'confirm')
 assert.equal((await stored({ event: 'js_error', where: 'at app.js:12' })).rest.at(-1), null)
@@ -74,12 +75,20 @@ const early = [
   { visit: 'e', event: 'open', detail: '', device: 'android', source: 'facebook', hidden: false, ms: 10 },
   { visit: 'e', event: 'left', detail: '', ms: 2000 },
 ]
-const th = summarizeFunnel([...rows, ...early], 'facebook', 'TH')
+const shown = summarizeFunnel(early, 'facebook')
+assert.equal(shown.visits, 1, 'd opened hidden and never got ready')
+assert.equal(shown.hiddenCopies, 1)
+assert.equal(shown.visitList.length, 1)
+assert.equal(summarizeFunnel([...early, { visit: 'd', event: 'ready', detail: '' }], 'facebook').hiddenCopies, 0, 'ready makes it a real visit')
+assert.deepEqual(summarizeFunnel(rows, 'all').steps.map((step) => step.event).slice(2, 8), ['ready', 'interact', 'start_tap', 'day_chosen', 'place_chosen', 'form_open'])
+// Without the hidden flag, d counts again.
+const seen = early.map((row) => ({ ...row, hidden: false }))
+const th = summarizeFunnel([...rows, ...seen], 'facebook', 'TH')
 assert.equal(th.visits, 1)
 assert.deepEqual(th.countries, ['TH', 'unknown'])
 assert.deepEqual(th.byCountry, [{ country: 'unknown', visits: 3, ready: 2 }, { country: 'TH', visits: 1, ready: 0 }])
-assert.deepEqual(summarizeFunnel([...rows, ...early], 'facebook').notReady, [{
-  device: 'android', visits: 2, leftMedianMs: 3000, hiddenOpens: 1,
+assert.deepEqual(summarizeFunnel([...rows, ...seen], 'facebook').notReady, [{
+  device: 'android', visits: 2, leftMedianMs: 3000, 
   stages: [{ value: 'app_start', visits: 1 }, { value: 'open', visits: 1 }],
   browserVersions: [{ value: '120', visits: 1 }],
   nets: [{ value: '3g', visits: 1 }],
@@ -98,7 +107,7 @@ assert.deepEqual(summarizeFunnel([
 
 const at = (second: number) => new Date(Date.UTC(2026, 11, 26, 18, 0, second))
 const list = summarizeFunnel([
-  { visit: 'g', event: 'open', detail: '', device: 'android', source: 'facebook', in_app: 'facebook', browser_version: 120, hidden: true, created_at: at(1) },
+  { visit: 'g', event: 'open', detail: '', device: 'android', source: 'facebook', in_app: 'facebook', browser_version: 120, hidden: false, created_at: at(1) },
   { visit: 'g', event: 'left', detail: '', ms: 4000, stage: 'app_start', created_at: at(5) },
   { visit: 'g', event: 'js_error', detail: 'chunk_load', created_at: at(2) },
   { visit: 'h', event: 'open', detail: '', device: 'iphone', source: 'facebook', created_at: at(30).toISOString() },
@@ -107,7 +116,7 @@ const list = summarizeFunnel([
 ], 'facebook').visitList
 assert.deepEqual(list, [
   { time: '2026-12-27 01:00:30', device: 'iphone', app: 'browser', browserVersion: null, hidden: null, step: 'ready', readyMs: 900, leftMs: null, errors: [] },
-  { time: '2026-12-27 01:00:01', device: 'android', app: 'facebook', browserVersion: 120, hidden: true, step: 'app_start', readyMs: null, leftMs: 4000, errors: ['chunk_load'] },
+  { time: '2026-12-27 01:00:01', device: 'android', app: 'facebook', browserVersion: 120, hidden: false, step: 'app_start', readyMs: null, leftMs: 4000, errors: ['chunk_load'] },
 ])
 const many = Array.from({ length: 201 }, (_, index) => ({ visit: `v${index}`, event: 'open', detail: '', created_at: at(index) }))
 const capped = summarizeFunnel(many, 'all').visitList

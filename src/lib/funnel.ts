@@ -1,4 +1,4 @@
-export const funnelEvents = ['open', 'app_start', 'ready', 'interact', 'form_open', 'form_start', 'form_error', 'submit', 'submit_failed', 'paypal_redirect', 'js_error', 'left'] as const
+export const funnelEvents = ['open', 'app_start', 'ready', 'interact', 'start_tap', 'day_chosen', 'place_chosen', 'form_open', 'form_start', 'form_error', 'submit', 'submit_failed', 'paypal_redirect', 'js_error', 'left'] as const
 export const funnelDevices = ['iphone', 'android', 'desktop', 'unknown'] as const
 export const funnelPeriods = [
   { value: 'today', label: 'Today' },
@@ -17,7 +17,6 @@ export type NotReady = {
   device: FunnelDevice
   visits: number
   leftMedianMs: number | null
-  hiddenOpens: number
   stages: Tally
   browserVersions: Tally
   nets: Tally
@@ -44,6 +43,8 @@ export type VisitRow = {
 export type FunnelReport = {
   visitList: VisitRow[]
   visits: number
+  /** Visits opened hidden that never reached "ready". Left out of every other number and list. */
+  hiddenCopies: number
   visitsByDevice: DeviceCounts
   visitsByApp: { app: string; visits: number }[]
   steps: { event: string; visits: number; byDevice: DeviceCounts }[]

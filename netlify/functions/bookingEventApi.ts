@@ -137,7 +137,6 @@ function notReady(device: FunnelDevice, visits: Visit[]): NotReady {
     device,
     visits: visits.length,
     leftMedianMs: median(visits.flatMap((visit) => rows(visit, 'left').filter((row) => row.ms != null).map((row) => Number(row.ms)))),
-    hiddenOpens: visits.filter((visit) => rows(visit, 'open').some((row) => row.hidden === true)).length,
     stages: tally(visits, (visit) => [lastStage(visit)]),
     browserVersions: tally(visits, (visit) => visit.rows.map((row) => row.browser_version)),
     nets: tally(visits, (visit) => visit.rows.map((row) => row.net)),
@@ -159,7 +158,9 @@ export function summarizeFunnel(rows: Row[], source: string, country = 'all'): O
     if (row.country) visit.country = String(row.country)
   }
   const all = [...visits.values()]
-  const fromSource = source === 'all' ? all : all.filter((visit) => visit.sources.has(source))
+  const hiddenCopy = (visit: Visit) => !has(visit, 'ready') && visit.rows.some((row) => row.event === 'open' && row.hidden === true)
+  const matching = source === 'all' ? all : all.filter((visit) => visit.sources.has(source))
+  const fromSource = matching.filter((visit) => !hiddenCopy(visit))
   const chosen = country === 'all' ? fromSource : fromSource.filter((visit) => visit.country === country)
   const count = (matches: (row: Row) => boolean) => {
     const byDevice = noCounts()
@@ -175,6 +176,7 @@ export function summarizeFunnel(rows: Row[], source: string, country = 'all'): O
       .slice(0, 200)
       .map(({ at: _at, ...row }) => row),
     visits: total.visits,
+    hiddenCopies: matching.filter((visit) => hiddenCopy(visit) && (country === 'all' || visit.country === country)).length,
     visitsByDevice: total.byDevice,
     visitsByApp: ['browser', ...inApps].map((app) => ({ app, visits: chosen.filter((visit) => visit.app === app).length })),
     steps: funnelEvents.map((event) => ({ event, ...count((row) => row.event === event) })),
