@@ -1,4 +1,6 @@
-export const funnelEvents = ['open', 'app_start', 'ready', 'interact', 'start_tap', 'day_chosen', 'place_chosen', 'form_open', 'form_start', 'form_error', 'submit', 'submit_failed', 'paypal_redirect', 'js_error', 'left'] as const
+export const funnelEvents = ['open', 'app_start', 'ready', 'interact', 'touch', 'start_tap', 'day_chosen', 'place_chosen', 'form_open', 'form_start', 'form_error', 'submit', 'submit_failed', 'paypal_redirect', 'js_error', 'left'] as const
+/** The only details a "touch" event may carry. */
+export const funnelTouches = ['swipe', 'photo', 'offer_text', 'refund_link', 'whatsapp', 'area_menu', 'ask_us', 'logo', 'tab_gallery', 'tab_bookings', 'tab_profile', 'other'] as const
 export const funnelDevices = ['iphone', 'android', 'desktop', 'unknown'] as const
 export const funnelPeriods = [
   { value: 'today', label: 'Today' },
@@ -38,6 +40,8 @@ export type VisitRow = {
   readyMs: number | null
   leftMs: number | null
   errors: string[]
+  /** "touch" details, first touched first. */
+  touched: string[]
 }
 
 export type FunnelReport = {
@@ -49,6 +53,7 @@ export type FunnelReport = {
   visitsByApp: { app: string; visits: number }[]
   steps: { event: string; visits: number; byDevice: DeviceCounts }[]
   readyMedianMs: number | null
+  touches: { detail: string; visits: number; byDevice: DeviceCounts }[]
   formErrors: { field: string; visits: number; byDevice: DeviceCounts }[]
   sources: string[]
   countries: string[]

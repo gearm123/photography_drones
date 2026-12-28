@@ -82,7 +82,11 @@ export function FunnelAdmin() {
 function Report({ report }: { report: FunnelReport }) {
   const rows = [
     { label: 'Visits', visits: report.visits, byDevice: report.visitsByDevice },
-    ...report.steps.map((step) => ({ label: step.event, visits: step.visits, byDevice: step.byDevice })),
+    ...report.steps.flatMap((step) => [
+      { label: step.event, visits: step.visits, byDevice: step.byDevice },
+      // What was touched sits indented under "interact".
+      ...(step.event === 'interact' ? report.touches.map((touch) => ({ label: touch.detail, visits: touch.visits, byDevice: touch.byDevice, sub: true })) : []),
+    ]),
   ]
   return (
     <>
@@ -151,7 +155,7 @@ function VisitTable({ visits }: { visits: VisitRow[] }) {
       <table className="w-full whitespace-nowrap text-left text-sm">
         <thead className="text-muted">
           <tr>
-            {['Thailand time', 'Device', 'In-app browser', 'Browser version', 'Opened hidden', 'Furthest step', 'Ready after (s)', 'Left after (s)', 'Error type'].map((heading) => (
+            {['Thailand time', 'Device', 'In-app browser', 'Browser version', 'Opened hidden', 'Furthest step', 'Ready after (s)', 'Left after (s)', 'Error type', 'Touched'].map((heading) => (
               <th key={heading} className="px-4 py-3 font-medium">
                 {heading}
               </th>
@@ -171,6 +175,7 @@ function VisitTable({ visits }: { visits: VisitRow[] }) {
                 seconds(visit.readyMs),
                 seconds(visit.leftMs),
                 visit.errors.join(', ') || '—',
+                visit.touched.join(', ') || '—',
               ].map((cell, column) => (
                 <td key={column} className="px-4 py-2">
                   {cell}
@@ -214,7 +219,7 @@ function SimpleTable({ headings, rows }: { headings: string[]; rows: (string | n
   )
 }
 
-function FunnelTable({ first, rows, total }: { first: string; rows: { label: string; visits: number; byDevice: DeviceCounts }[]; total: number }) {
+function FunnelTable({ first, rows, total }: { first: string; rows: { label: string; visits: number; byDevice: DeviceCounts; sub?: boolean }[]; total: number }) {
   return (
     <div className="mt-6 overflow-x-auto rounded-2xl border border-line bg-foam">
       <table className="w-full text-left text-sm">
@@ -229,8 +234,8 @@ function FunnelTable({ first, rows, total }: { first: string; rows: { label: str
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.label} className="border-t border-line">
-              <td className="px-4 py-2">{row.label}</td>
+            <tr key={row.sub ? `touch-${row.label}` : row.label} className={`border-t border-line ${row.sub ? 'text-muted' : ''}`}>
+              <td className={row.sub ? 'py-2 pl-9 pr-4' : 'px-4 py-2'}>{row.sub ? `touched ${row.label}` : row.label}</td>
               <td className="px-4 py-2">{row.visits}</td>
               <td className="px-4 py-2">{percent(row.visits, total)}</td>
               {funnelDevices.map((device) => (

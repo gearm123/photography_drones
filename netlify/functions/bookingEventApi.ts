@@ -1,4 +1,4 @@
-import { funnelDevices, funnelEvents, funnelPeriods, type DeviceCounts, type FunnelDevice, type FunnelPeriod, type FunnelReport, type NotReady, type Tally, type VisitRow } from '../../src/lib/funnel.ts'
+import { funnelDevices, funnelEvents, funnelPeriods, funnelTouches, type DeviceCounts, type FunnelDevice, type FunnelPeriod, type FunnelReport, type NotReady, type Tally, type VisitRow } from '../../src/lib/funnel.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { json, saveFailed } from './leadHttp.ts'
 
@@ -15,8 +15,10 @@ const formDetails = ['name', 'phone', 'email', 'place', 'time', 'server', 'netwo
 const errorDetails = ['syntax', 'chunk_load', 'webgl', 'network', 'promise', 'other', 'own_script', 'external_script']
 const errorPlaces = ['loading', 'home', 'search', 'confirm', 'form']
 const nets = ['slow-2g', '2g', '3g', '4g']
+/** "touch" says what was tapped, not how far the visit got. */
+const pageEvents = funnelEvents.filter((event) => event !== 'touch')
 /** The events that are steps forward, in order. */
-const stages = funnelEvents.filter((event) => event !== 'js_error' && event !== 'left')
+const stages = pageEvents.filter((event) => event !== 'js_error' && event !== 'left')
 
 /** `countryCode` comes from the server's own geo lookup; anything the client sends about it is rejected. */
 export async function recordBookingEvent(req: Request, db: () => QueryDatabase, countryCode?: string): Promise<Response> {
@@ -34,6 +36,7 @@ export async function recordBookingEvent(req: Request, db: () => QueryDatabase, 
   if (typeof visit !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(visit) || !allowed(event, funnelEvents) || Object.keys(rest).length > 0) {
     return json(400, { error: 'Invalid event.' })
   }
+  if (event === 'touch' && !allowed(detail, funnelTouches)) return json(400, { error: 'Invalid event.' })
   // An optional value we do not know is left out, never stored as sent, and the event still counts.
   const known = (value: unknown, list: string[]) => (allowed(value, list) ? (value as string) : null)
   // A plain tag only, so an email address or a sentence cannot be stored here.
@@ -41,7 +44,7 @@ export async function recordBookingEvent(req: Request, db: () => QueryDatabase, 
   // Missing means a normal browser; a value we do not know still means some app.
   const app = typeof inApp === 'string' && inApp !== '' ? (known(inApp, inApps) ?? 'other') : null
   const whole = (value: unknown, min: number, max: number) => (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null)
-  const reason = known(detail, event === 'js_error' ? errorDetails : formDetails) ?? ''
+  const reason = known(detail, event === 'touch' ? [...funnelTouches] : event === 'js_error' ? errorDetails : formDetails) ?? ''
   const country = countryCode && /^[A-Z]{2}$/.test(countryCode) ? countryCode : null
 
   try {
@@ -49,7 +52,7 @@ export async function recordBookingEvent(req: Request, db: () => QueryDatabase, 
     await db().sql`
       INSERT INTO booking_events (visit, event, detail, mode, source, device, in_app, ms, country, hidden, browser_version, net, stage, error_where)
       VALUES (${visit}, ${event as string}, ${reason}, ${known(mode, modes)}, ${tag}, ${known(device, devices)}, ${app}, ${whole(ms, 0, DAY)},
-        ${country}, ${typeof hidden === 'boolean' ? hidden : null}, ${whole(browserVersion, 1, 999)}, ${known(net, nets)}, ${known(stage, [...funnelEvents])}, ${event === 'js_error' ? known(where, errorPlaces) : null})
+        ${country}, ${typeof hidden === 'boolean' ? hidden : null}, ${whole(browserVersion, 1, 999)}, ${known(net, nets)}, ${known(stage, pageEvents)}, ${event === 'js_error' ? known(where, errorPlaces) : null})
       ON CONFLICT (visit, event, detail) DO UPDATE
       SET ms = COALESCE(EXCLUDED.ms, booking_events.ms), stage = COALESCE(EXCLUDED.stage, booking_events.stage), net = COALESCE(EXCLUDED.net, booking_events.net)
       WHERE booking_events.event = 'left'
@@ -101,10 +104,12 @@ function furthestStep(visit: Visit): string {
   return [...stages].reverse().find((stage) => reached.includes(stage)) ?? 'unknown'
 }
 
+const timeOf = (row: Row) => (row.created_at == null ? 0 : new Date(row.created_at as string | Date).getTime())
+
 function visitRow(visit: Visit): VisitRow & { at: number } {
   const first = (event: string, key: string) => visit.rows.find((row) => row.event === event && row[key] != null)?.[key]
   const number = (value: unknown) => (value == null ? null : Number(value))
-  const times = visit.rows.flatMap((row) => (row.created_at == null ? [] : [new Date(row.created_at as string | Date).getTime()]))
+  const times = visit.rows.flatMap((row) => (row.created_at == null ? [] : [timeOf(row)]))
   const at = times.length ? Math.min(...times) : 0
   const hidden = first('open', 'hidden')
   return {
@@ -118,6 +123,10 @@ function visitRow(visit: Visit): VisitRow & { at: number } {
     readyMs: number(first('ready', 'ms')),
     leftMs: number(first('left', 'ms')),
     errors: [...new Set(visit.rows.filter((row) => row.event === 'js_error').map((row) => String(row.detail || 'unknown')))].sort(),
+    touched: visit.rows
+      .filter((row) => row.event === 'touch')
+      .sort((a, b) => timeOf(a) - timeOf(b))
+      .map((row) => String(row.detail)),
   }
 }
 
@@ -179,8 +188,11 @@ export function summarizeFunnel(rows: Row[], source: string, country = 'all'): O
     hiddenCopies: matching.filter((visit) => hiddenCopy(visit) && (country === 'all' || visit.country === country)).length,
     visitsByDevice: total.byDevice,
     visitsByApp: ['browser', ...inApps].map((app) => ({ app, visits: chosen.filter((visit) => visit.app === app).length })),
-    steps: funnelEvents.map((event) => ({ event, ...count((row) => row.event === event) })),
+    steps: pageEvents.map((event) => ({ event, ...count((row) => row.event === event) })),
     readyMedianMs: median(readyTimes),
+    touches: funnelTouches
+      .map((detail) => ({ detail, ...count((row) => row.event === 'touch' && row.detail === detail) }))
+      .filter((touch) => touch.visits > 0),
     formErrors: formDetails
       .map((field) => ({ field, ...count((row) => row.event === 'form_error' && row.detail === field) }))
       .filter((error) => error.visits > 0),
