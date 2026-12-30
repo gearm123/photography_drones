@@ -8,6 +8,8 @@ import {
 } from '../lib/bookingStatus.ts'
 import { bookingViews, inBookingView, type BookingView } from '../lib/adminViews.ts'
 import { serviceTierNames, type ServiceId } from '../lib/pricing.ts'
+import { isOpenBooking } from '../lib/liveRefresh.ts'
+import { RefreshBar, useRefresh } from './useRefresh.tsx'
 
 type Filter = BookingView
 
@@ -44,10 +46,13 @@ export function BookingAdmin() {
   const [copied, setCopied] = useState('')
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null)
 
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+
   const load = useCallback(async () => {
     try {
       const data = await request('/api/admin/bookings', { headers: { Accept: 'application/json' } })
       setBookings(data.bookings as AdminBooking[])
+      setUpdatedAt(new Date())
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The bookings service is unavailable.')
     }
@@ -56,6 +61,7 @@ export function BookingAdmin() {
   useEffect(() => {
     void load()
   }, [load])
+  const { live, refresh } = useRefresh(load, (bookings ?? []).some((booking) => isOpenBooking(booking.status)))
 
   async function remove(booking: AdminBooking) {
     if (!window.confirm(`Permanently delete cancelled booking ${booking.reference} for ${booking.customerName}? This cannot be undone.`)) return
@@ -151,6 +157,7 @@ export function BookingAdmin() {
       <h2 id="bookings" className="text-3xl">
         Bookings
       </h2>
+      <RefreshBar updatedAt={updatedAt} live={live} refresh={refresh} />
       {reports.length > 0 ? (
         <div className="mt-6 rounded-[1.4rem] border border-clay bg-foam p-5 sm:p-6" aria-labelledby="refund-requests">
           <h3 id="refund-requests" className="text-2xl">

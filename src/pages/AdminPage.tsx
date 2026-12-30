@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { PhotographerRecord } from '../lib/photographerRecord.ts'
 import { BookingAdmin } from './BookingAdmin.tsx'
 import { DispatchAdmin } from './DispatchAdmin.tsx'
+import { RefreshBar, useRefresh } from './useRefresh.tsx'
 import { FunnelAdmin } from './FunnelAdmin.tsx'
 import { PayoutsAdmin } from './PayoutsAdmin.tsx'
 import { PhotographerAdmin } from './PhotographerAdmin.tsx'
@@ -46,6 +47,7 @@ async function readError(response: Response, fallback: string) {
 export function AdminPage() {
   const [password, setPassword] = useState('')
   const [leads, setLeads] = useState<LeadsResponse | null>(null)
+  const [leadsAt, setLeadsAt] = useState<Date | null>(null)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -79,6 +81,7 @@ export function AdminPage() {
           return
         }
         setLeads((await readJson(response)) as unknown as LeadsResponse)
+        setLeadsAt(new Date())
       } catch {
         if (active) setError('The leads service is unavailable.')
       } finally {
@@ -107,28 +110,20 @@ export function AdminPage() {
 
   // Counts local saves and removals, so a refresh that started before one cannot undo it.
   const changes = useRef(0)
-  useEffect(() => {
-    if (!signedIn) return
-    let active = true
-    const refresh = async () => {
-      if (document.visibilityState !== 'visible') return
-      const before = changes.current
-      try {
-        const response = await fetch('/api/admin/leads', { headers: { Accept: 'application/json' } })
-        // A failed refresh keeps what is on screen, including any unsaved edits.
-        if (!response.ok) return
-        const next = (await readJson(response)) as unknown as LeadsResponse
-        if (active && before === changes.current) setLeads((current) => (current ? next : current))
-      } catch {
-        // Try again on the next return to the tab.
-      }
+  const reloadLeads = useCallback(async () => {
+    const before = changes.current
+    try {
+      const response = await fetch('/api/admin/leads', { headers: { Accept: 'application/json' } })
+      // A failed refresh keeps what is on screen, including any unsaved edits.
+      if (!response.ok) return
+      const next = (await readJson(response)) as unknown as LeadsResponse
+      if (before !== changes.current) return
+      setLeads((current) => (current ? next : current))
+      setLeadsAt(new Date())
+    } catch {
+      // The next refresh tries again.
     }
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      active = false
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [signedIn])
+  }, [])
 
   async function onLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -151,6 +146,7 @@ export function AdminPage() {
       }
       setPassword('')
       setLeads((await readJson(leadsResponse)) as unknown as LeadsResponse)
+      setLeadsAt(new Date())
     } catch {
       setError('The leads service is unavailable.')
     } finally {
@@ -207,7 +203,7 @@ export function AdminPage() {
         <h1 className="mt-3 text-4xl sm:text-5xl">Photographer dashboard</h1>
         {loading ? <p className="mt-10 text-muted">Loading leads…</p> : null}
         {!loading && !leads ? <LoginForm password={password} setPassword={setPassword} submitting={submitting} error={error} onSubmit={onLogin} /> : null}
-        {leads ? <LeadLists leads={leads} onUpdated={replacePhotographer} onRemoved={removePhotographer} /> : null}
+        {leads ? <LeadLists leads={leads} leadsAt={leadsAt} reload={reloadLeads} onUpdated={replacePhotographer} onRemoved={removePhotographer} /> : null}
       </main>
     </div>
   )
@@ -258,12 +254,21 @@ function LoginForm({
   )
 }
 
+/** Mounted only on its tab, so returning to another tab does not reload the applications. */
+function LeadsRefresh({ updatedAt, reload }: { updatedAt: Date | null; reload: () => Promise<void> }) {
+  return <RefreshBar updatedAt={updatedAt} {...useRefresh(reload)} />
+}
+
 function LeadLists({
   leads,
+  leadsAt,
+  reload,
   onUpdated,
   onRemoved,
 }: {
   leads: LeadsResponse
+  leadsAt: Date | null
+  reload: () => Promise<void>
   onUpdated: (photographer: PhotographerRecord) => void
   onRemoved: (id: string) => void
 }) {
@@ -336,6 +341,7 @@ function LeadLists({
   return (
     <>
       {tabs}
+      <LeadsRefresh updatedAt={leadsAt} reload={reload} />
       <div className="mt-12">
         <PhotographerAdmin photographers={leads.photographers} lineDaily={leads.lineApplicationsPerDay} lineEvents={leads.linePageEvents} onUpdated={onUpdated} onRemoved={onRemoved} />
       </div>

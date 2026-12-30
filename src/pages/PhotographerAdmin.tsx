@@ -181,7 +181,7 @@ export function PhotographerAdmin({
     const failed = results.find((result) => result.status === 'rejected')
     setLoadError(failed ? (failed.reason instanceof Error ? failed.reason.message : 'Some details are unavailable.') : '')
   }, [])
-  // The dashboard refreshes the applications every 60 seconds; the LINE details follow.
+  // Reloading the applications reloads the LINE details too.
   useEffect(() => {
     void reload()
   }, [everyone, reload])

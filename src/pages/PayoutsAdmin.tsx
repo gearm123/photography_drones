@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { payoutMethods, type PayoutDetails } from '../lib/earnings.ts'
+import { RefreshBar, useRefresh } from './useRefresh.tsx'
 
 type Balance = {
   photographerId: string
@@ -44,9 +45,12 @@ export function PayoutsAdmin() {
   const [pay, setPay] = useState({ reference: '', paidOn: today() })
   const [batch, setBatch] = useState<WiseBatch | null>(null)
 
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+
   const load = useCallback(async () => {
     try {
       setData((await request(`/api/admin/payouts?${query}`)) as unknown as Listing)
+      setUpdatedAt(new Date())
       setError('')
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The payouts service is unavailable.')
@@ -56,6 +60,7 @@ export function PayoutsAdmin() {
   useEffect(() => {
     void load()
   }, [load])
+  const { live, refresh } = useRefresh(load)
 
   async function run(key: string, work: () => Promise<void>) {
     setBusy(key)
@@ -75,6 +80,7 @@ export function PayoutsAdmin() {
       <h2 id="payouts" className="text-3xl">
         Payouts
       </h2>
+      <RefreshBar updatedAt={updatedAt} live={live} refresh={refresh} />
       <p className="mt-2 max-w-2xl text-sm text-muted">
         What each photographer is owed for every job that is payable (its 48 hours to report a problem have passed, no open refund request) and not yet paid. The dates below are an optional filter (Thailand dates). Pay them outside the site, then mark it paid with the transfer reference.
       </p>

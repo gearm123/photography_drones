@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { funnelDevices, funnelPeriods, type DeviceCounts, type FunnelPeriod, type FunnelReport, type NotReady, type Tally, type VisitRow } from '../lib/funnel.ts'
 import { request } from './adminRequest.ts'
+import { RefreshBar, useRefresh } from './useRefresh.tsx'
 
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
 
@@ -11,21 +12,29 @@ export function FunnelAdmin() {
   const [report, setReport] = useState<FunnelReport | null>(null)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    let active = true
-    setReport(null)
-    setError('')
-    request(`/api/admin/funnel?period=${period}&source=${encodeURIComponent(source)}&country=${encodeURIComponent(country)}`)
-      .then((data) => {
-        if (active) setReport(data as unknown as FunnelReport)
-      })
-      .catch((failure: unknown) => {
-        if (active) setError(failure instanceof Error ? failure.message : 'The funnel could not be loaded.')
-      })
-    return () => {
-      active = false
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+  // Only the answer to the latest question is shown.
+  const latest = useRef(0)
+
+  const load = useCallback(async () => {
+    const asked = ++latest.current
+    try {
+      const data = await request(`/api/admin/funnel?period=${period}&source=${encodeURIComponent(source)}&country=${encodeURIComponent(country)}`)
+      if (asked !== latest.current) return
+      setReport(data as unknown as FunnelReport)
+      setError('')
+      setUpdatedAt(new Date())
+    } catch (failure) {
+      if (asked === latest.current) setError(failure instanceof Error ? failure.message : 'The funnel could not be loaded.')
     }
   }, [period, source, country])
+
+  useEffect(() => {
+    setReport(null)
+    setError('')
+    void load()
+  }, [load])
+  const { live, refresh } = useRefresh(load)
 
   const sources = [...new Set(['facebook', source, ...(report?.sources ?? [])])].filter((value) => value !== 'all')
   const countries = [...new Set([country, ...(report?.countries ?? [])])].filter((value) => value !== 'all')
@@ -33,6 +42,7 @@ export function FunnelAdmin() {
   return (
     <section>
       <h2 className="text-3xl">Booking funnel</h2>
+      <RefreshBar updatedAt={updatedAt} live={live} refresh={refresh} />
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {funnelPeriods.map((item) => (
           <button

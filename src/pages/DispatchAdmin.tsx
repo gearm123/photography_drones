@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { actionAllowed, type BookingAction } from '../lib/bookingStatus.ts'
 import { dispatchGroups, type DispatchBooking, type DispatchAdminAction } from '../lib/dispatchAdmin.ts'
+import { isOpenBooking } from '../lib/liveRefresh.ts'
 import { jobDetailsText, jobMessageKind, jobOfferText } from '../lib/dispatchMessages.ts'
 import { serviceTierNames, type ServiceId } from '../lib/pricing.ts'
+import { RefreshBar, useRefresh } from './useRefresh.tsx'
 
-const REFRESH_MS = 10_000
 const buttonClass = 'inline-flex min-h-10 items-center rounded-full border border-line px-3 text-sm font-medium hover:border-ink/30 disabled:opacity-60'
 
 async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
@@ -34,6 +35,8 @@ export function DispatchAdmin() {
   const [error, setError] = useState('')
   const [picked, setPicked] = useState<Record<string, string>>({})
 
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+
   const load = useCallback(async () => {
     try {
       const [dispatch, box] = await Promise.all([request('/api/admin/dispatch'), request('/api/admin/outbox')])
@@ -41,6 +44,7 @@ export function DispatchAdmin() {
       setSimulation(dispatch.simulation === true)
       setOutbox(box.messages as OutboxMessage[])
       setError('')
+      setUpdatedAt(new Date())
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The dispatch service is unavailable.')
     }
@@ -48,19 +52,8 @@ export function DispatchAdmin() {
 
   useEffect(() => {
     void load()
-    const onReturn = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    document.addEventListener('visibilitychange', onReturn)
-    return () => document.removeEventListener('visibilitychange', onReturn)
   }, [load])
-
-  const open = (bookings ?? []).some((booking) => ['searching', 'assigned', 'en_route', 'in_progress'].includes(booking.status))
-  useEffect(() => {
-    if (!open) return
-    const timer = window.setInterval(() => void load(), REFRESH_MS)
-    return () => window.clearInterval(timer)
-  }, [open, load])
+  const { live, refresh } = useRefresh(load, (bookings ?? []).some((booking) => isOpenBooking(booking.status)))
 
   async function run(booking: DispatchBooking, label: string, send: () => Promise<unknown>, confirm?: string) {
     if (confirm && !window.confirm(confirm)) return
@@ -88,7 +81,8 @@ export function DispatchAdmin() {
       <h2 id="dispatch" className="text-3xl">
         Dispatch
       </h2>
-      <p className="mt-2 text-sm text-muted">Live view of bookings being matched and served. Refreshes every 10 seconds while a booking is open. Times are Thailand time.</p>
+      <p className="mt-2 text-sm text-muted">Bookings being matched and served. Times are Thailand time.</p>
+      <RefreshBar updatedAt={updatedAt} live={live} refresh={refresh} />
       {simulation ? (
         <label className="mt-3 inline-flex items-center gap-2 text-sm">
           <input type="checkbox" checked={testTools} onChange={(event) => setTestTools(event.target.checked)} className="size-4" /> Show test tools
