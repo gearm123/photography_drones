@@ -3,8 +3,13 @@ import { getStore } from '@netlify/blobs'
 import { MAX_PHOTO_BYTES, PHOTO_STORE, sniffImageType } from '../../src/lib/photographerPhoto.ts'
 import { agentKeyIsValid, sessionIsValid } from './adminSession.ts'
 import { database, json, saveFailed } from './leadHttp.ts'
+import { thenMarkWork } from './openWork.ts'
 
-export default async function handler(req: Request): Promise<Response> {
+export default function handler(req: Request): Promise<Response> {
+  return req.method === 'GET' ? route(req) : thenMarkWork(() => route(req))
+}
+
+async function route(req: Request): Promise<Response> {
   if (!(sessionIsValid(req) || agentKeyIsValid(req))) return json(401, { error: 'Sign in required.' })
   const id = new URL(req.url).pathname.split('/').filter(Boolean).at(-2) ?? ''
   if (!/^\d{1,18}$/.test(id) || Number(id) <= 0) return json(404, { error: 'Photographer not found.' })

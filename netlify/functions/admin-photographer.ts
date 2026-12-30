@@ -10,6 +10,7 @@ import { agentKeyIsValid, sessionIsValid } from './adminSession.ts'
 import { database, errorText, json, readJson, saveFailed } from './leadHttp.ts'
 import { lineSettings, realLineApi } from './line.ts'
 import { notifyApplicant } from './lineOnboarding.ts'
+import { thenMarkWork } from './openWork.ts'
 
 type LeadRow = Record<string, unknown>
 
@@ -60,7 +61,11 @@ function duplicateFields(rows: LeadRow[], email: string, phone: string) {
   return Object.keys(fields).length > 0 ? fields : null
 }
 
-export default async function handler(req: Request): Promise<Response> {
+export default function handler(req: Request): Promise<Response> {
+  return req.method === 'GET' ? route(req) : thenMarkWork(() => route(req))
+}
+
+async function route(req: Request): Promise<Response> {
   if (!(sessionIsValid(req) || agentKeyIsValid(req))) return json(401, { error: 'Sign in required.' })
 
   const id = photographerId(req)

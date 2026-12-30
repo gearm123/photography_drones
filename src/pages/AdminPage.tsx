@@ -110,7 +110,8 @@ export function AdminPage() {
   useEffect(() => {
     if (!signedIn) return
     let active = true
-    const timer = window.setInterval(async () => {
+    const refresh = async () => {
+      if (document.visibilityState !== 'visible') return
       const before = changes.current
       try {
         const response = await fetch('/api/admin/leads', { headers: { Accept: 'application/json' } })
@@ -119,12 +120,13 @@ export function AdminPage() {
         const next = (await readJson(response)) as unknown as LeadsResponse
         if (active && before === changes.current) setLeads((current) => (current ? next : current))
       } catch {
-        // Try again on the next tick.
+        // Try again on the next return to the tab.
       }
-    }, 60_000)
+    }
+    document.addEventListener('visibilitychange', refresh)
     return () => {
       active = false
-      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
     }
   }, [signedIn])
 

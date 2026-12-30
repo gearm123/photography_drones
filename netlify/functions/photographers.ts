@@ -1,9 +1,8 @@
 import type { Config } from '@netlify/functions'
-import { handlePublicPhotographers } from '../../src/lib/publicPhotographerApi.ts'
-import { database } from './leadHttp.ts'
+import { readPhotographers } from './publicRead.ts'
 
 export default function handler(req: Request): Promise<Response> {
-  return handlePublicPhotographers(req, database())
+  return readPhotographers(req)
 }
 
 export const config: Config = {

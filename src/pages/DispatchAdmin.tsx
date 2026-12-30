@@ -48,9 +48,19 @@ export function DispatchAdmin() {
 
   useEffect(() => {
     void load()
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    document.addEventListener('visibilitychange', onReturn)
+    return () => document.removeEventListener('visibilitychange', onReturn)
+  }, [load])
+
+  const open = (bookings ?? []).some((booking) => ['searching', 'assigned', 'en_route', 'in_progress'].includes(booking.status))
+  useEffect(() => {
+    if (!open) return
     const timer = window.setInterval(() => void load(), REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [load])
+  }, [open, load])
 
   async function run(booking: DispatchBooking, label: string, send: () => Promise<unknown>, confirm?: string) {
     if (confirm && !window.confirm(confirm)) return
@@ -78,7 +88,7 @@ export function DispatchAdmin() {
       <h2 id="dispatch" className="text-3xl">
         Dispatch
       </h2>
-      <p className="mt-2 text-sm text-muted">Live view of bookings being matched and served. Refreshes every 10 seconds. Times are Thailand time.</p>
+      <p className="mt-2 text-sm text-muted">Live view of bookings being matched and served. Refreshes every 10 seconds while a booking is open. Times are Thailand time.</p>
       {simulation ? (
         <label className="mt-3 inline-flex items-center gap-2 text-sm">
           <input type="checkbox" checked={testTools} onChange={(event) => setTestTools(event.target.checked)} className="size-4" /> Show test tools

@@ -21,7 +21,7 @@ const pageEvents = funnelEvents.filter((event) => event !== 'touch')
 const stages = pageEvents.filter((event) => event !== 'js_error' && event !== 'left')
 
 /** `countryCode` comes from the server's own geo lookup; anything the client sends about it is rejected. */
-export async function recordBookingEvent(req: Request, db: () => QueryDatabase, countryCode?: string): Promise<Response> {
+export async function recordBookingEvent(req: Request, db: () => QueryDatabase, countryCode?: string, at?: Date): Promise<Response> {
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' })
   // sendBeacon posts a string as text/plain, so the content type is not checked.
   const raw = await req.text()
@@ -50,9 +50,9 @@ export async function recordBookingEvent(req: Request, db: () => QueryDatabase, 
   try {
     // A page can be left more than once, so "left" keeps the latest; every other event keeps the first.
     await db().sql`
-      INSERT INTO booking_events (visit, event, detail, mode, source, device, in_app, ms, country, hidden, browser_version, net, stage, error_where)
+      INSERT INTO booking_events (visit, event, detail, mode, source, device, in_app, ms, country, hidden, browser_version, net, stage, error_where, created_at)
       VALUES (${visit}, ${event as string}, ${reason}, ${known(mode, modes)}, ${tag}, ${known(device, devices)}, ${app}, ${whole(ms, 0, DAY)},
-        ${country}, ${typeof hidden === 'boolean' ? hidden : null}, ${whole(browserVersion, 1, 999)}, ${known(net, nets)}, ${known(stage, pageEvents)}, ${event === 'js_error' ? known(where, errorPlaces) : null})
+        ${country}, ${typeof hidden === 'boolean' ? hidden : null}, ${whole(browserVersion, 1, 999)}, ${known(net, nets)}, ${known(stage, pageEvents)}, ${event === 'js_error' ? known(where, errorPlaces) : null}, COALESCE(${at ?? null}::timestamptz, now()))
       ON CONFLICT (visit, event, detail) DO UPDATE
       SET ms = COALESCE(EXCLUDED.ms, booking_events.ms), stage = COALESCE(EXCLUDED.stage, booking_events.stage), net = COALESCE(EXCLUDED.net, booking_events.net)
       WHERE booking_events.event = 'left'

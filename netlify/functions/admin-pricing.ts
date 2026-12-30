@@ -3,6 +3,7 @@ import { clearPricingCache, validatePricing, type PricingConfig } from '../../sr
 import { sessionIsValid } from './adminSession.ts'
 import { database, json, readJson, saveFailed } from './leadHttp.ts'
 import { triggerPriceBuild } from './priceBuildHook.ts'
+import { thenMarkWork } from './openWork.ts'
 
 type Row = Record<string, unknown>
 
@@ -23,7 +24,11 @@ function toConfig(row: Row): PricingConfig | null {
   return parsed.ok ? parsed.value : null
 }
 
-export default async function handler(req: Request): Promise<Response> {
+export default function handler(req: Request): Promise<Response> {
+  return req.method === 'GET' ? route(req) : thenMarkWork(() => route(req))
+}
+
+async function route(req: Request): Promise<Response> {
   if (!sessionIsValid(req)) return json(401, { error: 'Sign in required.' })
   if (req.method !== 'GET') return savePricing(req, database())
   const db = database()

@@ -1,9 +1,9 @@
 import type { Config, Context } from '@netlify/functions'
-import { recordBookingEvent } from './bookingEventApi.ts'
+import { queueEvent } from './eventQueue.ts'
 import { database, withPublicCors } from './leadHttp.ts'
 
 export default function handler(req: Request, context: Context): Promise<Response> {
-  return withPublicCors(req, () => recordBookingEvent(req, database, context.geo?.country?.code))
+  return withPublicCors(req, () => queueEvent(req, 'booking', database, context.geo?.country?.code))
 }
 
 export const config: Config = {

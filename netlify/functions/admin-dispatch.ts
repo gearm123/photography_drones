@@ -2,8 +2,13 @@ import type { Config } from '@netlify/functions'
 import { assignLineUser, confirmLineUser, createLineLink, dispatchAction, listDispatch, listOnboarding, listPhotographerDispatch, listUnlinkedLineUsers, resendPayoutLink, sendOnboarding, sendPhotographerOnboarding, setAvailability, setupLineMenu, unlinkLine } from './adminDispatchApi.ts'
 import { sessionIsValid } from './adminSession.ts'
 import { database, json } from './leadHttp.ts'
+import { thenMarkWork } from './openWork.ts'
 
-export default async function handler(req: Request): Promise<Response> {
+export default function handler(req: Request): Promise<Response> {
+  return req.method === 'GET' ? route(req) : thenMarkWork(() => route(req))
+}
+
+async function route(req: Request): Promise<Response> {
   if (!sessionIsValid(req)) return json(401, { error: 'Sign in required.' })
   const path = new URL(req.url).pathname.replace(/\/+$/, '')
   const db = database()

@@ -29,6 +29,10 @@ Lead rows are stored in Netlify Database (PostgreSQL).
 
 Migrations live in `netlify/database/migrations`. Netlify applies them on deploy. Apply them locally with `npm run db:migrate`. Database credentials stay on the server. The website posts photographer applications to `/api/photographer-leads`. It does not collect new traveler sign-ups.
 
+## Letting the database sleep
+
+The database is billed while it is awake, so nothing asks it anything while no booking or job is open. Netlify Blobs holds a flag (`netlify/functions/openWork.ts`): every request that writes marks it, and the scheduled jobs skip the database until then. Prices, photographers and photo visibility are answered from Blobs until the flag changes (at most 24 hours, so a change made directly in the database can take that long to show). Visitor events wait in Blobs and are saved when the admin is opened, or every 6 hours. A new route that writes must call `thenMarkWork`.
+
 ## Admin
 
 Open `/admin` and sign in with the `ADMIN_PASSWORD` environment variable. The password stays on the server. After sign-in you can filter applications by pending, approved, or rejected, open a profile and its portfolio links, approve or reject an application, and edit, suspend, or deactivate a photographer. The same page can send the application to you again through Netlify Forms. Set the variable to at least 8 characters in Netlify, or in a local `.env` file when using `netlify dev`. Do not commit `.env`.

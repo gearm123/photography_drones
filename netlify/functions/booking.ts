@@ -3,9 +3,10 @@ import { lookupBooking, cancelBooking, cancelPreview, mockAuthorize, rateBooking
 import { lineNotifier, type Notifier } from './refunds.ts'
 import type { QueryDatabase } from '../../src/lib/publicPhotographerApi.ts'
 import { database as databaseNow, json, withPublicCors } from './leadHttp.ts'
+import { thenMarkWork } from './openWork.ts'
 
 export default function handler(req: Request): Promise<Response> {
-  return withPublicCors(req, () => route(req))
+  return withPublicCors(req, () => (req.method === 'POST' ? thenMarkWork(() => route(req)) : route(req)))
 }
 
 /** `db` is read only when a route needs it. */

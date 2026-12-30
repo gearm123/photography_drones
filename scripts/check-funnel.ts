@@ -4,7 +4,7 @@ import { funnelReport, periodRange, recordBookingEvent, summarizeFunnel } from '
 
 // ---- Recording ----
 const inserted: unknown[][] = []
-const db: QueryDatabase = { async sql(_strings, ...values) { inserted.push(values); return [] } }
+const db: QueryDatabase = { async sql(_strings, ...values) { inserted.push(values.slice(0, -1)); return [] } } // The last value is the time of a queued event, see check-open-work.ts.
 const send = (body: unknown) =>
   recordBookingEvent(new Request('http://x/api/booking-event', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: typeof body === 'string' ? body : JSON.stringify(body) }), () => db)
 const good = { visit: 'a1b2c3d4-e5f6', event: 'ready', mode: 'now', source: 'Facebook', device: 'iphone', inApp: 'facebook', ms: 900 }
